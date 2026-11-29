@@ -62,7 +62,6 @@ def run_checks(sf: Callable[[], Session]) -> None:
                     db.add(UptimeCheck(monitor_id=mon.id, status=status, status_code=code, response_time_ms=rt, error=err, checked_at=now))
 
                     was_down = mon.status == "down"
-                    was_up = mon.status in ("up", "unknown")
 
                     if status == "down":
                         mon.consecutive_failures += 1
