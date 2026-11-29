@@ -14,6 +14,7 @@ from ..deps import Principal, require, scoped_get
 from ..models import UptimeCheck, UptimeDay, UptimeMonitor, utcnow
 from ..ratelimit import limiter
 from ..services import uptime
+from ..services.settings_svc import get_setting
 from .common import iso, page_out, paginate
 
 router = APIRouter(prefix="/api/uptime", tags=["uptime"])
@@ -128,6 +129,8 @@ def create_monitor(body: MonitorIn, p: Principal = Depends(require("uptime.write
 def get_monitor(mid: str, p: Principal = Depends(require("uptime.read")), db: Session = Depends(get_db), include_checks: bool = True) -> dict[str, Any]:
     m = scoped_get(db, UptimeMonitor, mid, p)
     d = monitor_out(m)
+    d["check_retention_days"] = get_setting(db, "uptime_check_retention_days")
+    d["summary_retention_days"] = get_setting(db, "uptime_summary_retention_days")
     if not include_checks:
         return d
     since = utcnow() - timedelta(hours=24)

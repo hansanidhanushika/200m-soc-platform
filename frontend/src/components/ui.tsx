@@ -22,13 +22,13 @@ export function Modal({ title, children, onClose, wide }: { title: string; child
   );
 }
 
-export function Drawer({ title, children, onClose }: { title: ReactNode; children: ReactNode; onClose: () => void }) {
+export function Drawer({ title, children, onClose, wide }: { title: ReactNode; children: ReactNode; onClose: () => void; wide?: boolean }) {
   const returnFocus = useRef(document.activeElement as HTMLElement | null);
   return (
     <Dialog.Root open onOpenChange={(open) => { if (!open) onClose(); }}>
       <Dialog.Portal>
         <Dialog.Overlay className="overlay" />
-        <Dialog.Content className="drawer" onCloseAutoFocus={(event) => { if (returnFocus.current?.isConnected) { event.preventDefault(); returnFocus.current.focus({ preventScroll: true }); } }} aria-describedby={undefined}>
+        <Dialog.Content className={wide ? "drawer drawer-wide" : "drawer"} onCloseAutoFocus={(event) => { if (returnFocus.current?.isConnected) { event.preventDefault(); returnFocus.current.focus({ preventScroll: true }); } }} aria-describedby={undefined}>
           <span className="eyebrow">DETAILS</span>
           <Dialog.Close className="close" aria-label="Close details">×</Dialog.Close>
           <Dialog.Title>{title}</Dialog.Title>

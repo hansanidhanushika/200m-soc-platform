@@ -14,7 +14,7 @@ afterEach(() => { cleanup(); vi.clearAllMocks(); });
 const firstOfMonth = new Date().toISOString().slice(0, 7) + '-01';
 const monitor = {
   id: 'site', name: 'SOC website', url: 'https://example.com', method: 'HEAD', status: 'up',
-  last_checked_at: null, consecutive_failures: 0, tags: [],
+  last_checked_at: null, consecutive_failures: 0, tags: [], created_at: '2020-01-01T00:00:00Z',
 };
 
 function renderUptime() {
@@ -49,10 +49,16 @@ it('tests the current monitor settings without saving and clears stale results o
 it('selects a day with downtime and filters its detailed checks', async () => {
   renderUptime();
   fireEvent.click(await screen.findByText('SOC website'));
-  fireEvent.click(await screen.findByRole('button', { name: firstOfMonth + ': Downtime observed' }));
+  const day = await screen.findByRole('button', { name: firstOfMonth + ': Downtime observed' });
+  expect(day.textContent).toBe('');
+  expect(screen.getByRole('dialog').classList.contains('drawer-wide')).toBe(true);
+  expect(screen.getByRole('region', { name: 'Previous months' })).toBeTruthy();
+  fireEvent.click(day);
   await screen.findByText(/1 failed of 12 checks/);
   fireEvent.click(screen.getByRole('checkbox', { name: 'Failed checks only' }));
   expect(get).toHaveBeenCalledWith('/api/uptime/monitors/site/checks', {
     page: 1, limit: 50, day: firstOfMonth, failures_only: true,
   });
+  fireEvent.click(screen.getByRole('button', { name: 'Show recent checks' }));
+  expect(await screen.findByRole('heading', { name: 'Recent checks' })).toBeTruthy();
 });

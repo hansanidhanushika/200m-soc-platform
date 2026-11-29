@@ -14,6 +14,7 @@ type Monitor = {
   last_status_change: string | null; consecutive_failures: number;
   fail_threshold: number; client_id: string | null; created_by: string;
   created_at: string; updated_at: string;
+  check_retention_days?: number; summary_retention_days?: number;
 };
 type Check = {
   id: string; monitor_id: string; status: string; status_code: number | null;
@@ -32,9 +33,25 @@ function dayStatus(day?: HistoryDay) {
   return !day?.checks ? 'No checks' : day.down ? 'Downtime observed' : day.degraded ? 'Slow checks' : 'Up';
 }
 
-function UptimeTimeline({ month, days, selected, onMonthChange, onSelect }: {
-  month: string; days: HistoryDay[]; selected: string | null; onMonthChange: (month: string) => void; onSelect: (day: string | null) => void;
+const monthLabel = new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric', timeZone: 'UTC' });
+
+function monitorMonth(offset = 0) {
+  const now = new Date();
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - offset, 1)).toISOString().slice(0, 7);
+}
+
+function UptimeMonth({ id, month, current, selected, onSelect }: {
+  id: string; month: string; current?: boolean; selected: string | null; onSelect: (day: string | null) => void;
 }) {
+  const [hovered, setHovered] = useState<string | null>(null);
+  const history = useQuery({
+    queryKey: ['uptime-history', id, month],
+    queryFn: () => get<HistoryDay[]>(`/api/uptime/monitors/${id}/history`, { month: `${month}-01` }),
+    refetchInterval: current ? 30_000 : false,
+  });
+  if (history.isLoading) return <Loading />;
+  if (history.error) return <ErrorBox error={history.error} onRetry={() => void history.refetch()} />;
+  const days = history.data ?? [];
   const [year, monthNumber] = month.split('-').map(Number);
   const count = new Date(Date.UTC(year, monthNumber, 0)).getUTCDate();
   const now = utcDay();
@@ -56,37 +73,58 @@ function UptimeTimeline({ month, days, selected, onMonthChange, onSelect }: {
     hasPrevious = true;
     return point;
   }).join(' ');
-  const detail = selected ? byDay.get(selected) : undefined;
+  const activeDate = hovered ?? (selected?.startsWith(month) ? selected : null);
+  const detail = activeDate ? byDay.get(activeDate) : undefined;
+  const monthName = monthLabel.format(new Date(`${month}-01T00:00:00Z`));
 
-  return <section className="uptime-history" aria-labelledby="uptime-history-heading">
-    <div className="row uptime-history-heading">
-      <h4 id="uptime-history-heading">Uptime timeline</h4>
-      <label>Month (UTC) <input type="month" value={month} max={now.slice(0, 7)} min="2000-01"
-        onChange={(event) => { if (event.target.validity.valid && event.target.value) onMonthChange(event.target.value); }} /></label>
+  return <div className="uptime-month">
+    <h4>{monthName}</h4>
+    <div className="uptime-strip-scroll">
+      <div className="uptime-day-grid" style={{ gridTemplateColumns: `repeat(${count}, minmax(0, 1fr))` }}
+        role="group" aria-label={`${monthName} status timeline (UTC)`} onMouseLeave={() => setHovered(null)}>
+        {cells.map(({ date, data }) => (
+          <button type="button" key={date} aria-pressed={selected === date} disabled={date > now}
+            className="uptime-day" data-status={dayStatus(data)}
+            aria-label={`${date}: ${dayStatus(data)}`} title={`${date} · ${dayStatus(data)}`}
+            onMouseEnter={() => setHovered(date)} onFocus={() => setHovered(date)} onBlur={() => setHovered(null)}
+            onClick={() => onSelect(selected === date ? null : date)} />
+        ))}
+      </div>
     </div>
-    <div className="uptime-day-grid">
-      {cells.map(({ date, data }, index) => (
-        <button type="button" key={date} aria-pressed={selected === date} disabled={date > now}
-          className="uptime-day" data-status={dayStatus(data)}
-          aria-label={`${date}: ${dayStatus(data)}`} title={dayStatus(data)}
-          onClick={() => onSelect(selected === date ? null : date)}>{index + 1}</button>
-      ))}
-    </div>
-    {line.includes('L') && <svg className="uptime-response-trend" viewBox="0 0 400 40" preserveAspectRatio="none"
+    {current && line.includes('L') && <svg className="uptime-response-trend" viewBox="0 0 400 40" preserveAspectRatio="none"
       role="img" aria-label="Daily average response time">
       <path d={line} fill="none" stroke="var(--accent)" strokeWidth="2" vectorEffect="non-scaling-stroke" />
     </svg>}
-    <div className="uptime-history-legend" aria-label="Timeline status key">
-      {['Up', 'Slow checks', 'Downtime observed', 'No checks'].map((status) => <span key={status} data-status={status}>{status}</span>)}
-    </div>
-    <p className="uptime-history-detail" role="status">
-      {selected ? detail ? <><strong>{selected}</strong> · {detail.down} failed of {detail.checks} checks
+    <p className="uptime-history-detail" aria-live={hovered ? 'off' : 'polite'}>
+      {activeDate ? detail ? <><strong>{activeDate} UTC</strong> · {detail.down} failed of {detail.checks} checks
         {detail.avg_response_time_ms != null && ` · Avg response ${detail.avg_response_time_ms} ms`}
         {detail.first_failure_at && <><br />First failure {when(detail.first_failure_at)}
           {detail.last_failure_at !== detail.first_failure_at && detail.last_failure_at && ` · Last failure ${when(detail.last_failure_at)}`}</>}
-      </> : `${selected} · No recorded checks` : totals.checks ?
+      </> : `${activeDate} · No recorded checks` : totals.checks ?
         `${pct.format((totals.checks - totals.down) / totals.checks)} of checks available · ${totals.down} failed checks` : 'No checks recorded for this month.'}
     </p>
+  </div>;
+}
+
+function UptimeTimeline({ monitor, selected, onSelect }: { monitor: Monitor; selected: string | null; onSelect: (day: string | null) => void }) {
+  const [pastMonths, setPastMonths] = useState(1);
+  const retentionDays = monitor.summary_retention_days ?? 366;
+  const cutoff = new Date(Date.now() - retentionDays * 86_400_000).toISOString().slice(0, 7);
+  const previous = Array.from({ length: Math.ceil(retentionDays / 28) }, (_, index) => monitorMonth(index + 1))
+    .filter((month) => month >= cutoff && month >= (monitor.created_at?.slice(0, 7) || monitorMonth()));
+  return <section className="uptime-history" aria-labelledby="uptime-history-heading">
+    <div className="row uptime-history-heading">
+      <h3 id="uptime-history-heading">Uptime timeline</h3>
+      <div className="uptime-history-legend" aria-label="Timeline status key">
+        {['Up', 'Slow checks', 'Downtime observed', 'No checks'].map((status) => <span key={status} data-status={status}>{status}</span>)}
+      </div>
+    </div>
+    <UptimeMonth id={monitor.id} month={monitorMonth()} current selected={selected} onSelect={onSelect} />
+    {previous.length > 0 && <section aria-label="Previous months">
+      <h3>Previous months</h3>
+      {previous.slice(0, pastMonths).map((month) => <UptimeMonth key={month} id={monitor.id} month={month} selected={selected} onSelect={onSelect} />)}
+      {pastMonths < previous.length && <button type="button" className="btn small" onClick={() => setPastMonths((count) => count + 2)}>Show earlier months</button>}
+    </section>}
   </section>;
 }
 
@@ -175,7 +213,7 @@ export default function Uptime() {
                 {monitors.data.items.map((m) => (
                   <tr key={m.id} style={{ cursor: 'pointer' }} onClick={() => setSelected(m.id)}>
                     <td><StatusDot status={m.status} /></td>
-                    <td style={{ fontWeight: 500 }}>{m.name}</td>
+                    <td><button type="button" className="record-link" onClick={() => setSelected(m.id)}>{m.name}</button></td>
                     <td style={{ color: 'var(--muted)', fontSize: 12, maxWidth: 300, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{m.url}</td>
                     <td><Status v={m.status} /></td>
                     <td style={{ fontSize: 13 }}>{m.last_checked_at ? '—' : '—'}</td>
@@ -201,15 +239,10 @@ function MonitorDetail({ id, onClose }: { id: string; onClose: () => void }) {
   const [editing, setEditing] = useState(false);
   const [checkPage, setCheckPage] = useState(1);
 
-  const [month, setMonth] = useState(() => utcDay().slice(0, 7));
   const [day, setDay] = useState<string | null>(null);
   const [failuresOnly, setFailuresOnly] = useState(false);
   const q = useQuery({
     queryKey: ['uptime-monitor', id], queryFn: () => get<Monitor>(`/api/uptime/monitors/${id}`, { include_checks: false }), refetchInterval: 30000,
-  });
-  const history = useQuery({
-    queryKey: ['uptime-history', id, month],
-    queryFn: () => get<HistoryDay[]>(`/api/uptime/monitors/${id}/history`, { month: `${month}-01` }), refetchInterval: 30000,
   });
   const checks = useQuery({
     queryKey: ['uptime-checks', id, checkPage, day, failuresOnly],
@@ -217,8 +250,8 @@ function MonitorDetail({ id, onClose }: { id: string; onClose: () => void }) {
   });
   const remove = useAct(() => del(`/api/uptime/monitors/${id}`), ['uptime-monitors', 'uptime-summary'], 'Monitor deleted', onClose);
 
-  if (q.isLoading) return <Drawer title="Monitor" onClose={onClose}><Loading /></Drawer>;
-  if (q.error) return <Drawer title="Monitor" onClose={onClose}><ErrorBox error={q.error} /></Drawer>;
+  if (q.isLoading) return <Drawer wide title="Monitor" onClose={onClose}><Loading /></Drawer>;
+  if (q.error) return <Drawer wide title="Monitor" onClose={onClose}><ErrorBox error={q.error} /></Drawer>;
   const m = q.data!;
 
   function selectDay(next: string | null) {
@@ -227,7 +260,7 @@ function MonitorDetail({ id, onClose }: { id: string; onClose: () => void }) {
   }
 
   return (
-    <Drawer title={m.name} onClose={onClose}>
+    <Drawer wide title={m.name} onClose={onClose}>
       <div className="row" style={{ marginBottom: 12, flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
         <StatusDot status={m.status} />
         <Status v={m.status} />
@@ -266,19 +299,18 @@ function MonitorDetail({ id, onClose }: { id: string; onClose: () => void }) {
         </div>
       )}
 
-      {history.isLoading ? <Loading /> : history.error ? <ErrorBox error={history.error} /> :
-        <UptimeTimeline month={month} days={history.data ?? []} selected={day}
-          onMonthChange={(next) => { setMonth(next); selectDay(null); }} onSelect={selectDay} />}
+      <UptimeTimeline monitor={m} selected={day} onSelect={selectDay} />
 
       <div className="row uptime-history-heading">
         <h4>{day ? `Checks for ${day} (UTC)` : 'Recent checks'}</h4>
+        {day && <button className="btn small" type="button" onClick={() => selectDay(null)}>Show recent checks</button>}
         <label className="uptime-failure-filter">
           <input type="checkbox" checked={failuresOnly} onChange={(event) => { setFailuresOnly(event.target.checked); setCheckPage(1); }} />
           Failed checks only
         </label>
       </div>
       {checks.isLoading ? <Loading /> : checks.error ? <ErrorBox error={checks.error} /> : !checks.data?.items.length ? (
-        <Empty>{day && day < utcDay() ? 'No matching checks. Detailed checks are retained for two days.' : 'No matching checks recorded.'}</Empty>
+        <Empty>{day && day < utcDay() ? `No matching checks. Detailed checks are retained for ${m.check_retention_days ?? 2} days.` : 'No matching checks recorded.'}</Empty>
       ) : (
         <>
           <div className="table-wrap"><table className="table">
