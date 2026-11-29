@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -11,7 +11,9 @@ from sqlalchemy.orm import Session
 from .. import audit
 from ..db import get_db
 from ..deps import Principal, require, scoped_get
-from ..models import UptimeCheck, UptimeMonitor, utcnow
+from ..models import UptimeCheck, UptimeDay, UptimeMonitor, utcnow
+from ..ratelimit import limiter
+from ..services import uptime
 from .common import iso, page_out, paginate
 
 router = APIRouter(prefix="/api/uptime", tags=["uptime"])
@@ -91,6 +93,21 @@ class MonitorIn(BaseModel):
     client_id: str | None = None
 
 
+class MonitorPreview(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    url: str = Field(min_length=8, max_length=2000)
+    method: Literal["HEAD", "GET"] = "HEAD"
+    timeout_seconds: int = Field(default=10, ge=1, le=30)
+    expected_status: int = Field(default=200, ge=100, le=599)
+
+
+@router.post("/test")
+def test_monitor(body: MonitorPreview, p: Principal = Depends(require("uptime.write"))) -> dict[str, Any]:
+    if not limiter.allow(f"uptime-preview:{p.user.id}", 6):
+        raise HTTPException(429, "Too many test requests. Try again in a minute.")
+    return uptime.preview_check(body.url, body.method, body.timeout_seconds, body.expected_status)
+
+
 @router.post("/monitors", status_code=201)
 def create_monitor(body: MonitorIn, p: Principal = Depends(require("uptime.write")), db: Session = Depends(get_db)) -> dict[str, Any]:
     if p.client_ids is not None and not p.can_see_client(body.client_id):
@@ -108,9 +125,11 @@ def create_monitor(body: MonitorIn, p: Principal = Depends(require("uptime.write
 
 
 @router.get("/monitors/{mid}")
-def get_monitor(mid: str, p: Principal = Depends(require("uptime.read")), db: Session = Depends(get_db)) -> dict[str, Any]:
+def get_monitor(mid: str, p: Principal = Depends(require("uptime.read")), db: Session = Depends(get_db), include_checks: bool = True) -> dict[str, Any]:
     m = scoped_get(db, UptimeMonitor, mid, p)
     d = monitor_out(m)
+    if not include_checks:
+        return d
     since = utcnow() - timedelta(hours=24)
     checks = db.execute(
         select(UptimeCheck).where(UptimeCheck.monitor_id == m.id, UptimeCheck.checked_at >= since).order_by(UptimeCheck.checked_at.desc())
@@ -150,9 +169,38 @@ def delete_monitor(mid: str, p: Principal = Depends(require("uptime.write")), db
     db.delete(m)
 
 
+@router.get("/monitors/{mid}/history")
+def monitor_history(
+    mid: str, p: Principal = Depends(require("uptime.read")), db: Session = Depends(get_db), month: date | None = None,
+) -> list[dict[str, Any]]:
+    monitor = scoped_get(db, UptimeMonitor, mid, p)
+    start = (month or utcnow().date()).replace(day=1)
+    if start > utcnow().date() or start.year < 2000:
+        return []
+    end = (start + timedelta(days=31)).replace(day=1)
+    history = db.scalars(select(UptimeDay).where(
+        UptimeDay.monitor_id == monitor.id, UptimeDay.day >= start, UptimeDay.day < end,
+    ).order_by(UptimeDay.day))
+    return [{
+        "day": row.day.isoformat(), "checks": row.checks, "down": row.down, "degraded": row.degraded,
+        "avg_response_time_ms": round(row.response_total_ms / row.response_samples) if row.response_samples else None,
+        "first_failure_at": iso(row.first_failure_at), "last_failure_at": iso(row.last_failure_at),
+    } for row in history]
+
+
 @router.get("/monitors/{mid}/checks")
-def list_checks(mid: str, p: Principal = Depends(require("uptime.read")), db: Session = Depends(get_db), page: int = 1, limit: int = 50) -> dict[str, Any]:
+def list_checks(
+    mid: str, p: Principal = Depends(require("uptime.read")), db: Session = Depends(get_db), page: int = 1, limit: int = 50,
+    day: date | None = None, failures_only: bool = False,
+) -> dict[str, Any]:
     m = scoped_get(db, UptimeMonitor, mid, p)
-    qy = select(UptimeCheck).where(UptimeCheck.monitor_id == m.id).order_by(UptimeCheck.checked_at.desc())
-    rows, total = paginate(db, qy, page, limit)
+    qy = select(UptimeCheck).where(UptimeCheck.monitor_id == m.id)
+    if day and (day > utcnow().date() or day.year < 2000):
+        return page_out([], 0, page, limit)
+    if day:
+        start = datetime(day.year, day.month, day.day, tzinfo=UTC)
+        qy = qy.where(UptimeCheck.checked_at >= start, UptimeCheck.checked_at < start + timedelta(days=1))
+    if failures_only:
+        qy = qy.where(UptimeCheck.status == "down")
+    rows, total = paginate(db, qy.order_by(UptimeCheck.checked_at.desc(), UptimeCheck.id), page, limit)
     return page_out([check_out(c) for c in rows], total, page, limit)
