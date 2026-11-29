@@ -510,7 +510,13 @@ function Sla() {
   );
 }
 
-const SETTING_LABELS: Record<string, string> = { alert_dedup_minutes: 'Alert de-duplication window (minutes)', reputation_dedup_minutes: 'Reputation-list hit grouping window (minutes)', enrichment_cache_hours: 'Reuse enrichment results for (hours)', receipt_retention_days: 'Keep ingest receipts for (days)', outbox_retention_days: 'Keep processed background jobs for (days)', approval_window_minutes: 'Approval validity window (minutes)', response_max_per_hour: 'Response actions allowed per hour' };
+const SETTING_LABELS: Record<string, string> = {
+  alert_retention_enabled: 'Automatic alert deletion',
+  low_alert_resolve_interval_hours: 'Auto-resolve low and informational alerts every (hours)',
+  low_alert_minimum_age_hours: 'Minimum alert age for auto-resolution (hours)',
+  uptime_check_retention_days: 'Keep detailed uptime checks for (days)',
+  uptime_summary_retention_days: 'Keep daily uptime summaries for (days)',
+  alert_dedup_minutes: 'Alert de-duplication window (minutes)', reputation_dedup_minutes: 'Reputation-list hit grouping window (minutes)', enrichment_cache_hours: 'Reuse enrichment results for (hours)', receipt_retention_days: 'Keep ingest receipts for (days)', outbox_retention_days: 'Keep processed background jobs for (days)', approval_window_minutes: 'Approval validity window (minutes)', response_max_per_hour: 'Response actions allowed per hour' };
 
 function Retention() {
   const toast = useToast();
@@ -529,7 +535,21 @@ function Retention() {
       {saveRet.error && <ErrorBox error={saveRet.error} />}
       <p style={{ color: 'var(--muted)' }}>Reducing retention or lifting a legal hold needs a second administrator to approve.</p>
       <h2 style={{ margin: '22px 0 8px' }}>Operational settings</h2>
-      {st.data && Object.keys(SETTING_LABELS).map((k) => <Field key={k} label={SETTING_LABELS[k]} id={`s-${k}`}><input id={`s-${k}`} type="number" value={draft[k] ?? st.data![k] ?? ''} onChange={(e) => setDraft({ ...draft, [k]: Number(e.target.value) })} /></Field>)}
+      {st.error && <ErrorBox error={st.error} />}
+      {st.data && Object.entries(SETTING_LABELS).map(([key, label]) => {
+        const id = `s-${key}`;
+        const value = draft[key] ?? st.data![key] ?? '';
+        const change = (event: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
+          setDraft({ ...draft, [key]: Number(event.target.value) });
+        const hint = key === 'alert_retention_enabled'
+          ? 'Applies the Alerts retention period to resolved and false-positive alerts without linked cases or a legal hold.'
+          : key === 'low_alert_resolve_interval_hours' ? 'Set to 0 to turn off auto-resolution.' : undefined;
+        return <Field key={key} label={label} id={id} hint={hint}>
+          {key === 'alert_retention_enabled'
+            ? <select id={id} value={value} onChange={change}><option value={0}>Off</option><option value={1}>On</option></select>
+            : <input id={id} type="number" value={value} onChange={change} />}
+        </Field>;
+      })}
       {saveSettings.error && <ErrorBox error={saveSettings.error} />}
       <button className="btn primary" disabled={!Object.keys(draft).length || saveSettings.isPending} onClick={() => saveSettings.mutate(undefined)}>Save settings</button>
     </>

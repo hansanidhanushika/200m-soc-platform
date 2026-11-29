@@ -5,7 +5,7 @@ import httpx
 from sqlalchemy import func, select
 
 from app import db as dbmod
-from app.models import UptimeCheck, UptimeMonitor, utcnow
+from app.models import UptimeCheck, UptimeDay, UptimeMonitor, utcnow
 from app.services import uptime
 
 
@@ -70,3 +70,22 @@ def test_uptime_history_survives_check_purge_and_respects_client_scope(admin, ma
     assert day["last_failure_at"] == day["first_failure_at"]
     outsider = make_session("uptime-scoped@t.local", "l2", all_clients=False, client_ids=[other_client])
     assert outsider.get(f"{base}/history", params=month).status_code == 404
+
+
+def test_uptime_retention_settings_can_keep_checks_and_expire_summaries_independently(admin, monkeypatch):
+    started = utcnow() - timedelta(days=4)
+    with dbmod.session_scope() as db:
+        db.add(UptimeMonitor(name="Site", url="https://example.com"))
+    monkeypatch.setattr(uptime, "utcnow", lambda: started)
+    monkeypatch.setattr(uptime, "_check_one", lambda *_: ("up", 200, 80, None))
+    uptime.run_checks(dbmod.session_factory())
+
+    monkeypatch.setattr(uptime, "utcnow", utcnow)
+    result = admin.put("/api/admin/settings", {"values": {
+        "uptime_check_retention_days": 7, "uptime_summary_retention_days": 2,
+    }})
+    assert result.status_code == 200
+    assert uptime.purge_old_checks() == 0
+    with dbmod.session_scope() as db:
+        assert db.scalar(select(func.count()).select_from(UptimeDay)) == 0
+        assert db.scalar(select(func.count()).select_from(UptimeCheck)) == 1

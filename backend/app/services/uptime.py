@@ -20,12 +20,11 @@ from ..db import session_scope
 from ..models import UptimeCheck, UptimeDay, UptimeMonitor, utcnow
 from ..security import validate_external_egress_url
 from . import events
+from .settings_svc import get_setting
 
 log = logging.getLogger("soc.uptime")
 
 BATCH_SIZE = 200
-RETENTION_DAYS = 2
-HISTORY_DAYS = 366
 
 
 def _check_one(client: httpx.Client, m: UptimeMonitor) -> tuple[str, int | None, int | None, str | None]:
@@ -170,10 +169,13 @@ def run_checks(sf: Callable[[], Session]) -> None:
 
 
 def purge_old_checks() -> int:
-    cutoff = utcnow() - timedelta(days=RETENTION_DAYS)
     with session_scope() as db:
-        db.execute(delete(UptimeDay).where(UptimeDay.day < cutoff.date() - timedelta(days=HISTORY_DAYS - RETENTION_DAYS)))
+        now = utcnow()
+        retention_days = int(get_setting(db, "uptime_check_retention_days"))
+        summary_days = int(get_setting(db, "uptime_summary_retention_days"))
+        cutoff = now - timedelta(days=retention_days)
+        db.execute(delete(UptimeDay).where(UptimeDay.day < now.date() - timedelta(days=summary_days)))
         count = cast(CursorResult[Any], db.execute(delete(UptimeCheck).where(UptimeCheck.checked_at < cutoff))).rowcount or 0
     if count:
-        log.info("purged %d old uptime checks (>%d days)", count, RETENTION_DAYS)
+        log.info("purged %d old uptime checks (>%d days)", count, retention_days)
     return count
