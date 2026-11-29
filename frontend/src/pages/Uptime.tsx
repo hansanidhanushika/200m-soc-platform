@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Drawer, Empty, ErrorBox, Field, Loading, Modal, PageHead, Pager, SearchBox, Status } from '../components/ui';
 import { del, get, patch, post, type Page } from '../lib/api';
@@ -19,6 +19,77 @@ type Check = {
   id: string; monitor_id: string; status: string; status_code: number | null;
   response_time_ms: number | null; error: string | null; checked_at: string;
 };
+type HistoryDay = {
+  day: string; checks: number; down: number; degraded: number; avg_response_time_ms: number | null;
+  first_failure_at: string | null; last_failure_at: string | null;
+};
+type PreviewResult = { status: string; status_code: number | null; response_time_ms: number | null; error: string | null };
+
+const utcDay = () => new Date().toISOString().slice(0, 10);
+const pct = new Intl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 2 });
+
+function dayStatus(day?: HistoryDay) {
+  return !day?.checks ? 'No checks' : day.down ? 'Downtime observed' : day.degraded ? 'Slow checks' : 'Up';
+}
+
+function UptimeTimeline({ month, days, selected, onMonthChange, onSelect }: {
+  month: string; days: HistoryDay[]; selected: string | null; onMonthChange: (month: string) => void; onSelect: (day: string | null) => void;
+}) {
+  const [year, monthNumber] = month.split('-').map(Number);
+  const count = new Date(Date.UTC(year, monthNumber, 0)).getUTCDate();
+  const now = utcDay();
+  const byDay = new Map(days.map((day) => [day.day, day]));
+  const cells = Array.from({ length: count }, (_, index) => {
+    const date = `${month}-${String(index + 1).padStart(2, '0')}`;
+    return { date, data: byDay.get(date) };
+  });
+  const totals = days.reduce((sum, day) => ({ checks: sum.checks + day.checks, down: sum.down + day.down }), { checks: 0, down: 0 });
+  const maxResponse = Math.max(1, ...days.map((day) => day.avg_response_time_ms ?? 0));
+  let hasPrevious = false;
+  const line = cells.map(({ data }, index) => {
+    const value = data?.avg_response_time_ms;
+    if (value == null) {
+      hasPrevious = false;
+      return '';
+    }
+    const point = `${hasPrevious ? 'L' : 'M'}${(index / (count - 1)) * 400} ${38 - (value / maxResponse) * 34}`;
+    hasPrevious = true;
+    return point;
+  }).join(' ');
+  const detail = selected ? byDay.get(selected) : undefined;
+
+  return <section className="uptime-history" aria-labelledby="uptime-history-heading">
+    <div className="row uptime-history-heading">
+      <h4 id="uptime-history-heading">Uptime timeline</h4>
+      <label>Month (UTC) <input type="month" value={month} max={now.slice(0, 7)} min="2000-01"
+        onChange={(event) => { if (event.target.validity.valid && event.target.value) onMonthChange(event.target.value); }} /></label>
+    </div>
+    <div className="uptime-day-grid">
+      {cells.map(({ date, data }, index) => (
+        <button type="button" key={date} aria-pressed={selected === date} disabled={date > now}
+          className="uptime-day" data-status={dayStatus(data)}
+          aria-label={`${date}: ${dayStatus(data)}`} title={dayStatus(data)}
+          onClick={() => onSelect(selected === date ? null : date)}>{index + 1}</button>
+      ))}
+    </div>
+    {line.includes('L') && <svg className="uptime-response-trend" viewBox="0 0 400 40" preserveAspectRatio="none"
+      role="img" aria-label="Daily average response time">
+      <path d={line} fill="none" stroke="var(--accent)" strokeWidth="2" vectorEffect="non-scaling-stroke" />
+    </svg>}
+    <div className="uptime-history-legend" aria-label="Timeline status key">
+      {['Up', 'Slow checks', 'Downtime observed', 'No checks'].map((status) => <span key={status} data-status={status}>{status}</span>)}
+    </div>
+    <p className="uptime-history-detail" role="status">
+      {selected ? detail ? <><strong>{selected}</strong> · {detail.down} failed of {detail.checks} checks
+        {detail.avg_response_time_ms != null && ` · Avg response ${detail.avg_response_time_ms} ms`}
+        {detail.first_failure_at && <><br />First failure {when(detail.first_failure_at)}
+          {detail.last_failure_at !== detail.first_failure_at && detail.last_failure_at && ` · Last failure ${when(detail.last_failure_at)}`}</>}
+      </> : `${selected} · No recorded checks` : totals.checks ?
+        `${pct.format((totals.checks - totals.down) / totals.checks)} of checks available · ${totals.down} failed checks` : 'No checks recorded for this month.'}
+    </p>
+  </section>;
+}
+
 type UptimeSummary = { total: number; up: number; down: number; degraded: number; unknown: number; avg_response_time_ms: number | null };
 
 const STATUS_COLORS: Record<string, string> = { up: 'var(--ok)', down: 'var(--danger)', degraded: 'var(--warning)', unknown: 'var(--muted)' };
@@ -130,16 +201,30 @@ function MonitorDetail({ id, onClose }: { id: string; onClose: () => void }) {
   const [editing, setEditing] = useState(false);
   const [checkPage, setCheckPage] = useState(1);
 
-  const q = useQuery({ queryKey: ['uptime-monitor', id], queryFn: () => get<Monitor & { checks: Check[] }>(`/api/uptime/monitors/${id}`), refetchInterval: 30000 });
-  const checks = useQuery({ queryKey: ['uptime-checks', id, checkPage], queryFn: () => get<Page<Check>>(`/api/uptime/monitors/${id}/checks`, { page: checkPage, limit: 50 }) });
+  const [month, setMonth] = useState(() => utcDay().slice(0, 7));
+  const [day, setDay] = useState<string | null>(null);
+  const [failuresOnly, setFailuresOnly] = useState(false);
+  const q = useQuery({
+    queryKey: ['uptime-monitor', id], queryFn: () => get<Monitor>(`/api/uptime/monitors/${id}`, { include_checks: false }), refetchInterval: 30000,
+  });
+  const history = useQuery({
+    queryKey: ['uptime-history', id, month],
+    queryFn: () => get<HistoryDay[]>(`/api/uptime/monitors/${id}/history`, { month: `${month}-01` }), refetchInterval: 30000,
+  });
+  const checks = useQuery({
+    queryKey: ['uptime-checks', id, checkPage, day, failuresOnly],
+    queryFn: () => get<Page<Check>>(`/api/uptime/monitors/${id}/checks`, { page: checkPage, limit: 50, day, failures_only: failuresOnly }), refetchInterval: 30000,
+  });
   const remove = useAct(() => del(`/api/uptime/monitors/${id}`), ['uptime-monitors', 'uptime-summary'], 'Monitor deleted', onClose);
 
   if (q.isLoading) return <Drawer title="Monitor" onClose={onClose}><Loading /></Drawer>;
   if (q.error) return <Drawer title="Monitor" onClose={onClose}><ErrorBox error={q.error} /></Drawer>;
   const m = q.data!;
 
-  const sparkData = (m.checks || []).slice(0, 50).reverse();
-  const maxMs = Math.max(1, ...sparkData.map((c) => c.response_time_ms || 0));
+  function selectDay(next: string | null) {
+    setDay(next);
+    setCheckPage(1);
+  }
 
   return (
     <Drawer title={m.name} onClose={onClose}>
@@ -181,35 +266,22 @@ function MonitorDetail({ id, onClose }: { id: string; onClose: () => void }) {
         </div>
       )}
 
-      {sparkData.length > 1 && (
-        <>
-          <h4 style={{ marginTop: 0 }}>Response time</h4>
-          <svg viewBox={`0 0 ${sparkData.length * 10} 60`} style={{ width: '100%', height: 60, marginBottom: 16 }}>
-            <polyline
-              fill="none"
-              stroke="var(--accent)"
-              strokeWidth="1.5"
-              points={sparkData.map((c, i) => `${i * 10},${60 - ((c.response_time_ms || 0) / maxMs) * 55}`).join(' ')}
-            />
-            {sparkData.map((c, i) => (
-              <circle
-                key={i}
-                cx={i * 10}
-                cy={60 - ((c.response_time_ms || 0) / maxMs) * 55}
-                r="2"
-                fill={c.status === 'up' ? 'var(--ok)' : c.status === 'down' ? 'var(--danger)' : 'var(--warning)'}
-              />
-            ))}
-          </svg>
-        </>
-      )}
+      {history.isLoading ? <Loading /> : history.error ? <ErrorBox error={history.error} /> :
+        <UptimeTimeline month={month} days={history.data ?? []} selected={day}
+          onMonthChange={(next) => { setMonth(next); selectDay(null); }} onSelect={selectDay} />}
 
-      <h4>Recent checks</h4>
+      <div className="row uptime-history-heading">
+        <h4>{day ? `Checks for ${day} (UTC)` : 'Recent checks'}</h4>
+        <label className="uptime-failure-filter">
+          <input type="checkbox" checked={failuresOnly} onChange={(event) => { setFailuresOnly(event.target.checked); setCheckPage(1); }} />
+          Failed checks only
+        </label>
+      </div>
       {checks.isLoading ? <Loading /> : checks.error ? <ErrorBox error={checks.error} /> : !checks.data?.items.length ? (
-        <Empty>No checks recorded yet.</Empty>
+        <Empty>{day && day < utcDay() ? 'No matching checks. Detailed checks are retained for two days.' : 'No matching checks recorded.'}</Empty>
       ) : (
         <>
-          <table className="table">
+          <div className="table-wrap"><table className="table">
             <thead><tr><th>Time</th><th>Status</th><th>Code</th><th>Response</th><th>Error</th></tr></thead>
             <tbody>
               {checks.data.items.map((c) => (
@@ -222,7 +294,7 @@ function MonitorDetail({ id, onClose }: { id: string; onClose: () => void }) {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
           <Pager page={checkPage} limit={50} total={checks.data.total} set={setCheckPage} />
         </>
       )}
@@ -253,6 +325,13 @@ function MonitorForm({ monitor, onClose }: { monitor?: Monitor; onClose: () => v
     onClose,
   );
 
+  const testSettings = { url: v.url.trim(), method: v.method, expected_status: v.expected_status, timeout_seconds: v.timeout_seconds };
+  const test = useMutation({
+    mutationFn: (settings: typeof testSettings) => post<PreviewResult>('/api/uptime/test', settings),
+  });
+  const resultCurrent = test.variables && Object.entries(testSettings).every(([key, value]) => test.variables?.[key as keyof typeof testSettings] === value);
+  const result = resultCurrent ? test.data : undefined;
+
   const valid = v.name.trim().length >= 2 && /^https?:\/\/.+/.test(v.url);
 
   const urlOk = /^https?:\/\/.+/.test(v.url);
@@ -280,7 +359,7 @@ function MonitorForm({ monitor, onClose }: { monitor?: Monitor; onClose: () => v
 
       <div className="grid cols-2" style={{ gap: 12 }}>
         <Field label="Timeout (seconds)" id="mon-timeout" hint="Max wait before marking as down">
-          <input id="mon-timeout" type="number" min={1} max={60} value={v.timeout_seconds} onChange={(e) => setV({ ...v, timeout_seconds: Number(e.target.value) })} />
+          <input id="mon-timeout" type="number" min={1} max={30} value={v.timeout_seconds} onChange={(e) => setV({ ...v, timeout_seconds: Number(e.target.value) })} />
         </Field>
         <Field label="Consecutive failures to alert" id="mon-threshold" hint="Avoids alerts on brief glitches">
           <input id="mon-threshold" type="number" min={1} max={10} value={v.fail_threshold} onChange={(e) => setV({ ...v, fail_threshold: Number(e.target.value) })} />
@@ -304,6 +383,19 @@ function MonitorForm({ monitor, onClose }: { monitor?: Monitor; onClose: () => v
         </label>
       </div>
 
+      <div className="uptime-preview">
+        <button type="button" className="btn" disabled={!urlOk || test.isPending} onClick={() => test.mutate(testSettings)}>
+          {test.isPending ? 'Testing…' : 'Test connection'}
+        </button>
+        <small> Public HTTP or HTTPS URLs on standard ports.</small>
+        {resultCurrent && test.error && <ErrorBox error={test.error} />}
+        {result && <div className="uptime-preview-result" role="status">
+          <Status v={result.status} />
+          {result.status_code != null && <span>HTTP {result.status_code}</span>}
+          {result.response_time_ms != null && <span>{result.response_time_ms} ms</span>}
+          {result.error && <span>{result.error}</span>}
+        </div>}
+      </div>
       {save.error && <ErrorBox error={save.error} />}
       <button className="btn primary" disabled={save.isPending || !valid} onClick={() => save.mutate(undefined as any)} style={{ marginTop: 16, width: '100%' }}>
         {save.isPending ? 'Saving…' : monitor ? 'Save changes' : 'Add monitor'}

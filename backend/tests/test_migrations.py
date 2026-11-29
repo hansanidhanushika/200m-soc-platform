@@ -76,3 +76,25 @@ def test_timestamps_are_timezone_aware_and_keep_their_instant(alembic_cfg):
         kinds = {r[0] for r in conn.execute(text("SELECT data_type FROM information_schema.columns WHERE table_schema = 'public' AND data_type LIKE 'timestamp%'"))}
     assert str(value) == "2026-11-24 10:00:00"
     assert kinds == {"timestamp with time zone"}
+
+
+def test_uptime_migration_backfills_utc_day_and_failed_checks(alembic_cfg):
+    cfg, engine = alembic_cfg
+    command.upgrade(cfg, "0015")
+    with engine.begin() as conn:
+        conn.execute(text("INSERT INTO uptime_monitors (id, name, url) VALUES ('m1', 'Website', 'https://example.com')"))
+        conn.execute(text("""
+            INSERT INTO uptime_checks (id, monitor_id, status, response_time_ms, checked_at)
+            VALUES ('check1', 'm1', 'down', 100, '2026-11-28T23:57:00Z'),
+                   ('check2', 'm1', 'up', 200, '2026-11-29T00:02:00Z')
+        """))
+    command.upgrade(cfg, "head")
+    with engine.begin() as conn:
+        rows = conn.execute(text("""
+            SELECT day, checks, down, response_total_ms, first_failure_at IS NOT NULL
+            FROM uptime_days ORDER BY day
+        """)).all()
+    assert [(str(day), checks, down, total, failed) for day, checks, down, total, failed in rows] == [
+        ("2026-11-28", 1, 1, 100, True),
+        ("2026-11-29", 1, 0, 200, False),
+    ]
