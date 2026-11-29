@@ -255,34 +255,57 @@ function MonitorForm({ monitor, onClose }: { monitor?: Monitor; onClose: () => v
 
   const valid = v.name.trim().length >= 2 && /^https?:\/\/.+/.test(v.url);
 
+  const urlOk = /^https?:\/\/.+/.test(v.url);
+
   return (
     <Modal title={monitor ? `Edit: ${monitor.name}` : 'Add monitor'} onClose={onClose}>
-      <Field label="Name" id="mon-name"><input id="mon-name" value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} placeholder="My Website" /></Field>
-      <Field label="URL" id="mon-url"><input id="mon-url" value={v.url} onChange={(e) => setV({ ...v, url: e.target.value })} placeholder="https://example.com" /></Field>
-      <Field label="Method" id="mon-method">
-        <select id="mon-method" value={v.method} onChange={(e) => setV({ ...v, method: e.target.value })}>
-          <option value="HEAD">HEAD</option>
-          <option value="GET">GET</option>
-        </select>
+      <Field label="Name" id="mon-name" hint="A short label to identify this site">
+        <input id="mon-name" value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} placeholder="My Website" />
       </Field>
-      <Field label="Expected status code" id="mon-status">
-        <input id="mon-status" type="number" min={100} max={599} value={v.expected_status} onChange={(e) => setV({ ...v, expected_status: Number(e.target.value) })} />
+      <Field label="URL" id="mon-url" hint={v.url && !urlOk ? 'Must start with http:// or https://' : undefined}>
+        <input id="mon-url" value={v.url} onChange={(e) => setV({ ...v, url: e.target.value })} placeholder="https://example.com" style={v.url && !urlOk ? { borderColor: 'var(--danger)' } : undefined} />
       </Field>
-      <Field label="Timeout (seconds)" id="mon-timeout">
-        <input id="mon-timeout" type="number" min={1} max={60} value={v.timeout_seconds} onChange={(e) => setV({ ...v, timeout_seconds: Number(e.target.value) })} />
-      </Field>
-      <Field label="Alert after N consecutive failures" id="mon-threshold">
-        <input id="mon-threshold" type="number" min={1} max={10} value={v.fail_threshold} onChange={(e) => setV({ ...v, fail_threshold: Number(e.target.value) })} />
-      </Field>
-      <Field label="Tags (comma-separated)" id="mon-tags">
+
+      <div className="grid cols-2" style={{ gap: 12 }}>
+        <Field label="Method" id="mon-method" hint="HEAD is faster, GET checks full response">
+          <select id="mon-method" value={v.method} onChange={(e) => setV({ ...v, method: e.target.value })}>
+            <option value="HEAD">HEAD</option>
+            <option value="GET">GET</option>
+          </select>
+        </Field>
+        <Field label="Expected status code" id="mon-status">
+          <input id="mon-status" type="number" min={100} max={599} value={v.expected_status} onChange={(e) => setV({ ...v, expected_status: Number(e.target.value) })} />
+        </Field>
+      </div>
+
+      <div className="grid cols-2" style={{ gap: 12 }}>
+        <Field label="Timeout (seconds)" id="mon-timeout" hint="Max wait before marking as down">
+          <input id="mon-timeout" type="number" min={1} max={60} value={v.timeout_seconds} onChange={(e) => setV({ ...v, timeout_seconds: Number(e.target.value) })} />
+        </Field>
+        <Field label="Consecutive failures to alert" id="mon-threshold" hint="Avoids alerts on brief glitches">
+          <input id="mon-threshold" type="number" min={1} max={10} value={v.fail_threshold} onChange={(e) => setV({ ...v, fail_threshold: Number(e.target.value) })} />
+        </Field>
+      </div>
+
+      <Field label="Tags" id="mon-tags" hint="Comma-separated, e.g. production, frontend, api">
         <input id="mon-tags" value={v.tags} onChange={(e) => setV({ ...v, tags: e.target.value })} placeholder="production, frontend, api" />
       </Field>
-      <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8, fontSize: 13 }}>
-        <input type="checkbox" checked={v.enabled} onChange={(e) => setV({ ...v, enabled: e.target.checked })} />
-        Enabled
-      </label>
+
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 12, padding: '10px 12px', borderRadius: 8, background: 'var(--surface, rgba(255,255,255,0.04))' }}>
+        <div>
+          <div style={{ fontSize: 13, fontWeight: 500 }}>Monitoring active</div>
+          <div style={{ fontSize: 11, color: 'var(--muted)' }}>{v.enabled ? 'Site will be checked every 60 seconds' : 'Paused — no checks will run'}</div>
+        </div>
+        <label style={{ position: 'relative', display: 'inline-block', width: 40, height: 22, cursor: 'pointer', flexShrink: 0 }}>
+          <input type="checkbox" checked={v.enabled} onChange={(e) => setV({ ...v, enabled: e.target.checked })} style={{ opacity: 0, width: 0, height: 0 }} />
+          <span style={{ position: 'absolute', inset: 0, borderRadius: 11, background: v.enabled ? 'var(--accent)' : 'var(--muted)', transition: 'background 0.2s' }}>
+            <span style={{ position: 'absolute', top: 2, left: v.enabled ? 20 : 2, width: 18, height: 18, borderRadius: '50%', background: '#fff', transition: 'left 0.2s', boxShadow: '0 1px 3px rgba(0,0,0,0.3)' }} />
+          </span>
+        </label>
+      </div>
+
       {save.error && <ErrorBox error={save.error} />}
-      <button className="btn primary" disabled={save.isPending || !valid} onClick={() => save.mutate(undefined as any)} style={{ marginTop: 12 }}>
+      <button className="btn primary" disabled={save.isPending || !valid} onClick={() => save.mutate(undefined as any)} style={{ marginTop: 16, width: '100%' }}>
         {save.isPending ? 'Saving…' : monitor ? 'Save changes' : 'Add monitor'}
       </button>
     </Modal>
