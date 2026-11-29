@@ -5,9 +5,11 @@ import logging
 import time
 from collections.abc import Callable
 from datetime import timedelta
+from typing import Any, cast
 
 import httpx
 from sqlalchemy import delete, select
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session
 
 from ..db import session_scope
@@ -62,7 +64,6 @@ def run_checks(sf: Callable[[], Session]) -> None:
                     db.add(UptimeCheck(monitor_id=mon.id, status=status, status_code=code, response_time_ms=rt, error=err, checked_at=now))
 
                     was_down = mon.status == "down"
-                    was_up = mon.status in ("up", "unknown")
 
                     if status == "down":
                         mon.consecutive_failures += 1
@@ -87,8 +88,7 @@ def run_checks(sf: Callable[[], Session]) -> None:
 def purge_old_checks() -> int:
     cutoff = utcnow() - timedelta(days=RETENTION_DAYS)
     with session_scope() as db:
-        r = db.execute(delete(UptimeCheck).where(UptimeCheck.checked_at < cutoff))
-        count = r.rowcount or 0
+        count = cast(CursorResult[Any], db.execute(delete(UptimeCheck).where(UptimeCheck.checked_at < cutoff))).rowcount or 0
     if count:
         log.info("purged %d old uptime checks (>%d days)", count, RETENTION_DAYS)
     return count
