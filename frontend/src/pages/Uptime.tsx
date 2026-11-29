@@ -278,8 +278,8 @@ function MonitorForm({ monitor, onClose }: { monitor?: Monitor; onClose: () => v
         <input id="mon-tags" value={v.tags} onChange={(e) => setV({ ...v, tags: e.target.value })} placeholder="production, frontend, api" />
       </Field>
       <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8, fontSize: 13 }}>
-        <input type="checkbox" checked={v.enabled} onChange={(e) => setV({ ...v, enabled: e.target.checked })} />
-        Enabled
+        <input type="checkbox" style={{ width: 'auto', margin: 0, flex: 'none' }} checked={v.enabled} onChange={(e) => setV({ ...v, enabled: e.target.checked })} />
+        <span>Enabled</span>
       </label>
       {save.error && <ErrorBox error={save.error} />}
       <button className="btn primary" disabled={save.isPending || !valid} onClick={() => save.mutate(undefined as any)} style={{ marginTop: 12 }}>
