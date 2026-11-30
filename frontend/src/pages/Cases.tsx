@@ -1,12 +1,12 @@
 import { LiveTimer, Skeleton, TaskProgress } from '../components/Interactive';
 import { SavedViews } from '../components/SavedViews';
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, CheckCircle2, Clock, FileText, Link2, Package, Shield } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { AlertTriangle, CheckCircle2, Clock, FileText, Link2, Package, Play, Shield, Trash2 } from 'lucide-react';
+import { Fragment, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Chips } from '../components/manage';
 import { Drawer, Empty, ErrorBox, Field, Loading, Modal, PageHead, Pager, SearchBox, Sev, Status } from '../components/ui';
-import { get, patch, post, type Page } from '../lib/api';
+import { del, get, patch, post, type Page } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { SEVERITIES, ago, when } from '../lib/format';
 import { useAct } from '../lib/mut';
@@ -15,7 +15,8 @@ export default function Cases() {
   const [sp, setSp] = useSearchParams();
   const [page, setPage] = useState(1);
   const [creating, setCreating] = useState(false);
-  const { can } = useAuth();
+  const { can, me } = useAuth();
+  const hasClientAccess = me?.client_ids?.length !== 0;
   const f = { status: sp.get('status') ?? '', severity: sp.get('severity') ?? '', mine: sp.get('mine') === '1', q: sp.get('q') ?? '' };
   const setF = (k: string, v: string) => { const n = new URLSearchParams(sp); if (v) n.set(k, v); else n.delete(k); setSp(n, { replace: true }); setPage(1); };
   const q = useQuery({ queryKey: ['cases', f, page], queryFn: () => get<Page<any>>('/api/cases', { status: f.status ? [f.status] : [], severity: f.severity, mine: f.mine, q: f.q, page, limit: 50 }) });
@@ -25,7 +26,7 @@ export default function Cases() {
   return (
     <>
       <PageHead title="Cases" sub="Investigations with tasks, observables and a full timeline.">
-        {can('cases.write') && <button className="btn primary" onClick={() => setCreating(true)}>New case</button>}
+        {can('cases.write') && hasClientAccess && <button className="btn primary" onClick={() => setCreating(true)}>New case</button>}
       </PageHead>
       <div className="toolbar">
       <Chips items={[
@@ -44,7 +45,8 @@ export default function Cases() {
         <label className="row" style={{ gap: 6 }}><input type="checkbox" checked={f.mine} onChange={(e) => setF('mine', e.target.checked ? '1' : '')} /> Mine</label>
         {(f.q || f.status || f.severity || f.mine) && <button className="btn" onClick={() => { setSp(new URLSearchParams(), { replace: true }); setPage(1); }}>Clear filters</button>}
       </div>
-      {q.isLoading ? <Skeleton lines={6} /> : q.error ? <ErrorBox error={q.error} onRetry={() => void q.refetch()} retrying={q.isFetching} /> : q.data!.items.length === 0 ? <Empty onAction={() => { setSp(new URLSearchParams()); setPage(1); }}>No cases match these filters. Clear filters to see all investigations.</Empty> : (
+      {q.isLoading ? <Skeleton lines={6} /> : q.error ? <ErrorBox error={q.error} onRetry={() => void q.refetch()} retrying={q.isFetching} /> : q.data!.items.length === 0 ? <Empty onAction={() => { setSp(new URLSearchParams()); setPage(1); }}>{!hasClientAccess ? 'No clients are assigned to your account.' : f.q || f.status || f.severity || f.mine
+        ? 'No cases match these filters.' : 'No cases are visible in your client scope.'}</Empty> : (
         <>
           <div className="table-wrap"><table><thead><tr><th>#</th><th>Title</th><th>Severity</th><th>Status</th><th>Resolve SLA</th><th>Sync</th><th>Created</th></tr></thead>
             <tbody>{q.data!.items.map((c) => <tr key={c.id} tabIndex={0} style={{ cursor: 'pointer' }} onClick={() => openCase(c.id)} onKeyDown={(e) => { if (e.target === e.currentTarget && e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); openCase(c.id); } }}>
@@ -60,9 +62,12 @@ export default function Cases() {
 
 function CreateCase({ onClose, onCreated }: { onClose: () => void; onCreated: (id: string) => void }) {
   const tpl = useQuery({ queryKey: ['case-templates'], queryFn: () => get<any[]>('/api/cases/templates') });
-  const clients = useQuery({ queryKey: ['clients'], queryFn: () => get<any[]>('/api/clients') });
+  const { me } = useAuth();
+  const needsClient = me?.client_ids != null;
+  const clients = useQuery({ queryKey: ['clients'], queryFn: () => get<{ id: string; name: string }[]>('/api/clients') });
   const [v, setV] = useState({ title: '', description: '', severity: 'medium', template: '', client_id: '', tlp: 'AMBER' });
-  const m = useAct(() => post('/api/cases', { ...v, template: v.template || null, client_id: v.client_id || null }), ['cases'], 'Case created', (r) => onCreated(r.id));
+  const clientId = v.client_id || (needsClient && clients.data?.length === 1 ? clients.data[0].id : '');
+  const m = useAct(() => post('/api/cases', { ...v, template: v.template || null, client_id: clientId || null }), ['cases', 'dashboard'], 'Case created', (r) => onCreated(r.id));
   return (
     <Modal title="New case" onClose={onClose}>
       <Field label="Title" id="ct"><input id="ct" value={v.title} onChange={(e) => setV({ ...v, title: e.target.value })} /></Field>
@@ -71,13 +76,17 @@ function CreateCase({ onClose, onCreated }: { onClose: () => void; onCreated: (i
         <Field label="Severity" id="cs"><select id="cs" value={v.severity} onChange={(e) => setV({ ...v, severity: e.target.value })}>{['low', 'medium', 'high', 'critical'].map((s) => <option key={s}>{s}</option>)}</select></Field>
         <Field label="TLP" id="ctl"><select id="ctl" value={v.tlp} onChange={(e) => setV({ ...v, tlp: e.target.value })}>{['WHITE', 'GREEN', 'AMBER', 'RED'].map((s) => <option key={s}>{s}</option>)}</select></Field>
         <Field label="Template (adds tasks)" id="cx"><select id="cx" value={v.template} onChange={(e) => setV({ ...v, template: e.target.value })}><option value="">None</option>{tpl.data?.map((t) => <option key={t.id} value={t.name}>{t.name}</option>)}</select></Field>
-        <Field label="Client / business unit" id="cc"><select id="cc" value={v.client_id} onChange={(e) => setV({ ...v, client_id: e.target.value })}><option value="">Unassigned</option>{clients.data?.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>
+        <Field label="Client / business unit" id="cc"><select id="cc" required={needsClient} value={clientId} onChange={(e) => setV({ ...v, client_id: e.target.value })}><option value="" disabled={needsClient}>{needsClient ? 'Select a client' : 'Unassigned'}</option>{clients.data?.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>
       </div>
+      {clients.error && <ErrorBox error={clients.error} />}
       {m.error && <ErrorBox error={m.error} />}
-      <button className="btn primary" disabled={v.title.trim().length < 3 || m.isPending} onClick={() => m.mutate(undefined)}>Create case</button>
+      <button className="btn primary" disabled={v.title.trim().length < 3 || m.isPending || (needsClient && !clientId)} onClick={() => m.mutate(undefined)}>Create case</button>
     </Modal>
   );
 }
+
+type PBSummary = { id: string; name: string; status: string };
+type PBRun = { id: string; playbook_id: string; playbook_name: string; status: string; started_at: string; finished_at: string | null; error: string; execution_log: any[] };
 
 const KIND_ICONS: Record<string, typeof Shield> = { created: Shield, note: FileText, status: AlertTriangle, task: CheckCircle2, evidence: Package };
 const KIND_COLORS: Record<string, string> = { created: 'var(--info)', note: 'var(--muted)', status: 'var(--warn)', task: 'var(--ok)', evidence: 'var(--accent)' };
@@ -90,16 +99,19 @@ function CaseDrawer({ id, onClose }: { id: string; onClose: () => void }) {
   const [task, setTask] = useState('');
   const [obs, setObs] = useState({ type: 'ip', value: '' });
   const [resolve, setResolve] = useState<null | { status: string; resolution: string }>(null);
-  const [section, setSection] = useState<'timeline' | 'evidence' | 'tasks' | 'observables'>('timeline');
+  const [section, setSection] = useState<'timeline' | 'evidence' | 'tasks' | 'observables' | 'playbooks'>('timeline');
   const [addEvidence, setAddEvidence] = useState(false);
   const [custodyView, setCustodyView] = useState<any>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const keys = ['case', 'cases'];
   const addNote = useAct(() => post(`/api/cases/${id}/notes`, { text: note }), keys, 'Note added', () => setNote(''));
   const addTask = useAct(() => post(`/api/cases/${id}/tasks`, { title: task }), keys, undefined, () => setTask(''));
   const setTaskStatus = useAct((a: { tid: string; status: string }) => patch(`/api/cases/${id}/tasks/${a.tid}`, { status: a.status }), keys);
   const addObs = useAct(() => post(`/api/cases/${id}/observables`, obs), keys, 'Observable added', () => setObs({ ...obs, value: '' }));
   const enrich = useAct((value: string) => post('/api/intel/enrich', { indicator: value, case_id: id }), ['case', 'intel-jobs'], 'Enrichment queued');
-  const setStatus = useAct((a: { status: string; resolution?: string }) => patch(`/api/cases/${id}`, { version: q.data.version, status: a.status, resolution: a.resolution ?? '' }), keys, 'Case updated', () => setResolve(null));
+  const setStatus = useAct((a: { status: string; resolution?: string }) => patch(`/api/cases/${id}`, { version: q.data.version, status: a.status, resolution: a.resolution ?? '' }), [...keys, 'dashboard'], 'Case updated', () => setResolve(null));
+  const removeCase = useAct(() => del(`/api/cases/${id}`), keys, 'Case deleted', onClose);
+  const pbRuns = useQuery({ queryKey: ['case-pb-runs', id], queryFn: () => get<PBRun[]>(`/api/cases/${id}/playbook-runs`), enabled: section === 'playbooks' });
   if (q.isLoading) return <Drawer title="Case" onClose={onClose}><Loading /></Drawer>;
   if (q.error) return <Drawer title="Case" onClose={onClose}><ErrorBox error={q.error} onRetry={() => void q.refetch()} retrying={q.isFetching} /></Drawer>;
   const c = q.data;
@@ -109,13 +121,12 @@ function CaseDrawer({ id, onClose }: { id: string; onClose: () => void }) {
       <div className="row" style={{ marginBottom: 10 }}><Sev v={c.severity} /><Status v={c.status} /><span>TLP:{c.tlp}</span><span className="spacer" /><LiveTimer deadline={c.resolve_due} done={c.status === 'closed' || c.status === 'resolved'} /></div>
       {c.description && <p style={{ whiteSpace: 'pre-wrap' }}>{c.description}</p>}
       {c.sync_status === 'failed' && <div className="error">Ticket sync failed: {c.sync_error}</div>}
-      {write && (
-        <div className="row" style={{ margin: '10px 0' }}>
-          {c.status === 'open' && <button className="btn small" onClick={() => setStatus.mutate({ status: 'in_progress' })}>Start work</button>}
-          {can('cases.close') && c.status !== 'resolved' && <button className="btn small" onClick={() => setResolve({ status: 'resolved', resolution: 'true_positive' })}>Resolve</button>}
-          {can('cases.close') && c.status === 'resolved' && <button className="btn small" onClick={() => setStatus.mutate({ status: 'closed' })}>Close</button>}
-        </div>
-      )}
+      <div className="row" style={{ margin: '10px 0', flexWrap: 'wrap', gap: 6 }}>
+        {write && c.status === 'open' && <button className="btn small" onClick={() => setStatus.mutate({ status: 'in_progress' })}>Start work</button>}
+        {write && can('cases.close') && c.status !== 'resolved' && <button className="btn small" onClick={() => setResolve({ status: 'resolved', resolution: 'true_positive' })}>Resolve</button>}
+        {write && can('cases.close') && c.status === 'resolved' && <button className="btn small" onClick={() => setStatus.mutate({ status: 'closed' })}>Close</button>}
+        {can('cases.delete') && <button className="btn small danger" onClick={() => setConfirmDelete(true)}><Trash2 size={13} style={{ verticalAlign: -2 }} /> Delete</button>}
+      </div>
 
       {c.tasks?.length > 0 && <TaskProgress tasks={c.tasks} />}
       <div className="tabs" role="tablist" style={{ marginBottom: 12, marginTop: 12 }}>
@@ -123,6 +134,7 @@ function CaseDrawer({ id, onClose }: { id: string; onClose: () => void }) {
         <button type="button" role="tab" aria-selected={section === 'evidence'} className={section === 'evidence' ? 'active' : ''} onClick={() => setSection('evidence')}>Evidence ({c.evidence?.length ?? 0})</button>
         <button type="button" role="tab" aria-selected={section === 'tasks'} className={section === 'tasks' ? 'active' : ''} onClick={() => setSection('tasks')}>Tasks ({c.tasks?.length ?? 0})</button>
         <button type="button" role="tab" aria-selected={section === 'observables'} className={section === 'observables' ? 'active' : ''} onClick={() => setSection('observables')}>Observables ({c.observables?.length ?? 0})</button>
+        {can('playbooks.read') && <button type="button" role="tab" aria-selected={section === 'playbooks'} className={section === 'playbooks' ? 'active' : ''} onClick={() => setSection('playbooks')}>Playbooks</button>}
       </div>
 
       {section === 'timeline' && (
@@ -222,6 +234,10 @@ function CaseDrawer({ id, onClose }: { id: string; onClose: () => void }) {
         </>
       )}
 
+      {section === 'playbooks' && can('playbooks.read') && (
+        <CasePlaybooks caseId={id} runs={pbRuns.data ?? []} loading={pbRuns.isLoading} error={pbRuns.error} />
+      )}
+
       {addEvidence && <AddEvidenceModal caseId={id} onClose={() => setAddEvidence(false)} />}
       {custodyView && <CustodyModal evidence={custodyView} caseId={id} onClose={() => setCustodyView(null)} />}
       {resolve && (
@@ -229,6 +245,16 @@ function CaseDrawer({ id, onClose }: { id: string; onClose: () => void }) {
           <Field label="Resolution" id="res"><select id="res" value={resolve.resolution} onChange={(e) => setResolve({ ...resolve, resolution: e.target.value })}>{['true_positive', 'false_positive', 'benign', 'duplicate', 'other'].map((r) => <option key={r}>{r}</option>)}</select></Field>
           {setStatus.error && <ErrorBox error={setStatus.error} />}
           <button className="btn primary" onClick={() => setStatus.mutate(resolve)}>Resolve</button>
+        </Modal>
+      )}
+      {confirmDelete && (
+        <Modal title="Delete case" onClose={() => setConfirmDelete(false)}>
+          <p>Permanently delete case <strong>#{c.number} {c.title}</strong>? Linked alerts will be unlinked but not deleted. This cannot be undone.</p>
+          {removeCase.error && <ErrorBox error={removeCase.error} />}
+          <div className="row" style={{ gap: 8 }}>
+            <button className="btn danger" disabled={removeCase.isPending} onClick={() => removeCase.mutate(undefined)}>Delete case</button>
+            <button className="btn" onClick={() => setConfirmDelete(false)}>Cancel</button>
+          </div>
         </Modal>
       )}
     </Drawer>
@@ -290,5 +316,76 @@ function CustodyModal({ evidence, caseId, onClose }: { evidence: any; caseId: st
       </div>}
       {addCustody.error && <ErrorBox error={addCustody.error} />}
     </Modal>
+  );
+}
+
+function CasePlaybooks({ caseId, runs, loading, error }: { caseId: string; runs: PBRun[]; loading: boolean; error: unknown }) {
+  const { can } = useAuth();
+  const playbooks = useQuery({ queryKey: ['playbooks-list'], queryFn: () => get<{ items: PBSummary[] }>('/api/playbooks', { limit: 100 }), enabled: can('playbooks.read') });
+  const published = playbooks.data?.items.filter((p) => p.status === 'published') ?? [];
+  const [selected, setSelected] = useState('');
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const execute = useAct(
+    () => post(`/api/playbooks/${selected}/execute`, { case_id: caseId }),
+    ['case-pb-runs', 'playbooks', 'playbook'],
+    'Playbook started',
+    () => setSelected(''),
+  );
+
+  return (
+    <>
+      {can('playbooks.execute') && published.length > 0 && (
+        <div className="row" style={{ marginBottom: 12, gap: 6 }}>
+          <select aria-label="Select playbook" value={selected} onChange={(e) => setSelected(e.target.value)} style={{ flex: 1 }}>
+            <option value="">Select a playbook to run…</option>
+            {published.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </select>
+          <button className="btn small primary" disabled={!selected || execute.isPending} onClick={() => execute.mutate(undefined)}>
+            <Play size={13} style={{ verticalAlign: -2 }} /> Run
+          </button>
+        </div>
+      )}
+      {execute.error && <ErrorBox error={execute.error} />}
+      {loading ? <Loading /> : error ? <ErrorBox error={error} /> : runs.length === 0 ? (
+        <Empty>No playbooks have been run for this case yet.{can('playbooks.execute') && published.length > 0 ? ' Select one above to start.' : ''}</Empty>
+      ) : (
+        <table className="table">
+          <thead><tr><th>Playbook</th><th>Status</th><th>Started</th><th>Duration</th><th /></tr></thead>
+          <tbody>
+            {runs.map((r) => (
+              <Fragment key={r.id}>
+                <tr>
+                  <td>{r.playbook_name}</td>
+                  <td><Status v={r.status} /></td>
+                  <td>{ago(r.started_at)}</td>
+                  <td>{r.finished_at ? `${((new Date(r.finished_at).getTime() - new Date(r.started_at).getTime()) / 1000).toFixed(1)}s` : '—'}</td>
+                  <td><button className="btn small" onClick={() => setExpanded(expanded === r.id ? null : r.id)}>{expanded === r.id ? 'Hide' : 'Details'}</button></td>
+                </tr>
+                {expanded === r.id && (
+                  <tr>
+                    <td colSpan={5}>
+                      {r.error && <div style={{ color: 'var(--danger)', marginBottom: 6 }}>{r.error}</div>}
+                      {r.execution_log.length > 0 ? (
+                        <table className="table">
+                          <thead><tr><th>Node</th><th>Type</th><th>Status</th><th>Result</th></tr></thead>
+                          <tbody>
+                            {r.execution_log.map((l: any, i: number) => (
+                              <tr key={i}>
+                                <td>{l.node_id}</td><td>{l.type}</td><td><Status v={l.status} /></td>
+                                <td style={{ fontFamily: 'monospace', fontSize: 12 }}>{JSON.stringify(l.result)}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      ) : <p style={{ color: 'var(--muted)' }}>No execution log available.</p>}
+                    </td>
+                  </tr>
+                )}
+              </Fragment>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </>
   );
 }

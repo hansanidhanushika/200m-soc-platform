@@ -24,7 +24,9 @@ import { useAuth } from '../lib/auth';
 import { useAct } from '../lib/mut';
 
 type PB = { id: string; name: string; description: string; trigger: string; status: string; enabled: boolean; version: number; schedule_interval_minutes?: number | null; next_run_at?: string | null; last_run_at?: string | null; client_id: string | null; created_by: string; created_at: string; updated_at: string; nodes?: any[]; edges?: any[]; runs?: Run[] };
-type Run = { id: string; playbook_id: string; trigger_ref: string; status: string; current_node: string; execution_log: any[]; error: string; started_at: string; finished_at: string | null };
+type RunCase = { id: string; number: number; title: string; severity: string; status: string };
+type RunAlert = { id: string; title: string; severity: string };
+type Run = { id: string; playbook_id: string; trigger_ref: string; status: string; current_node: string; execution_log: any[]; error: string; started_at: string; finished_at: string | null; case?: RunCase; alert?: RunAlert };
 type ActionSpec = { key: string; label: string; system: string; risk: string; reversible: boolean; approvals: number; target_kind: string; params: string[]; capability: string };
 type Destination = { id: string; name: string; channel: string };
 
@@ -174,12 +176,14 @@ export default function Playbooks() {
   );
 }
 
+type CaseSummary = { id: string; number: number; title: string; severity: string; status: string };
+
 function PlaybookDetail({ id, onClose, onEdit }: { id: string; onClose: () => void; onEdit: (id: string) => void }) {
   const q = useQuery({ queryKey: ['playbook', id], queryFn: () => get<PB>(`/api/playbooks/${id}`) });
   const { can } = useAuth();
   const [expanded, setExpanded] = useState<string | null>(null);
+  const [executeOpen, setExecuteOpen] = useState(false);
   const publish = useAct(() => patch(`/api/playbooks/${id}`, { status: 'published' }), ['playbooks', 'playbook'], 'Published');
-  const execute = useAct(() => post(`/api/playbooks/${id}/execute`), ['playbooks', 'playbook'], 'Executed');
   const remove = useAct(() => del(`/api/playbooks/${id}`), ['playbooks'], 'Deleted', onClose);
   const resume = useAct(
     (vars: { runId: string; approved: boolean }) => post(`/api/playbooks/${id}/runs/${vars.runId}/resume`, { approved: vars.approved, reason: vars.approved ? 'approved from playbook run history' : 'rejected from playbook run history' }),
@@ -199,7 +203,7 @@ function PlaybookDetail({ id, onClose, onEdit }: { id: string; onClose: () => vo
         <span className="spacer" />
         {can('playbooks.write') && <button className="btn small" onClick={() => onEdit(id)}>Edit in builder</button>}
         {can('playbooks.write') && pb.status === 'draft' && <button className="btn small primary" onClick={() => publish.mutate(undefined)}>Publish</button>}
-        {can('playbooks.execute') && pb.status === 'published' && <button className="btn small" onClick={() => execute.mutate(undefined)}>Execute</button>}
+        {can('playbooks.execute') && pb.status === 'published' && <button className="btn small" onClick={() => setExecuteOpen(true)}>Execute</button>}
         {can('playbooks.write') && <button className="btn small danger" onClick={() => { if (confirm('Delete this playbook?')) remove.mutate(undefined); }}>Delete</button>}
       </div>
       {pb.description && <p style={{ marginBottom: 16 }}>{pb.description}</p>}
@@ -215,13 +219,14 @@ function PlaybookDetail({ id, onClose, onEdit }: { id: string; onClose: () => vo
         <>
           <h4 style={{ marginTop: 16 }}>Recent runs</h4>
           <table className="table">
-            <thead><tr><th>Started</th><th>Trigger</th><th>Status</th><th>Duration</th><th /></tr></thead>
+            <thead><tr><th>Started</th><th>Trigger</th><th>Case</th><th>Status</th><th>Duration</th><th /></tr></thead>
             <tbody>
               {pb.runs.map((r) => (
                 <Fragment key={r.id}>
                   <tr>
                     <td>{new Date(r.started_at).toLocaleString()}</td>
-                    <td>{r.trigger_ref}</td>
+                    <td>{r.case ? 'Case' : r.alert ? 'Alert' : 'Manual'}</td>
+                    <td>{r.case ? <span title={r.case.title}>#{r.case.number} {r.case.title.length > 30 ? r.case.title.slice(0, 30) + '…' : r.case.title} <Status v={r.case.status} /></span> : r.alert ? <span title={r.alert.title}>{r.alert.title.length > 30 ? r.alert.title.slice(0, 30) + '…' : r.alert.title}</span> : '—'}</td>
                     <td><Status v={r.status} /></td>
                     <td>{r.finished_at ? `${((new Date(r.finished_at).getTime() - new Date(r.started_at).getTime()) / 1000).toFixed(1)}s` : '—'}</td>
                     <td>
@@ -236,7 +241,7 @@ function PlaybookDetail({ id, onClose, onEdit }: { id: string; onClose: () => vo
                   </tr>
                   {expanded === r.id && (
                     <tr>
-                      <td colSpan={5}>
+                      <td colSpan={6}>
                         {r.error && <div style={{ color: 'var(--danger)', marginBottom: 6 }}>{r.error}</div>}
                         <table className="table">
                           <thead><tr><th>Node</th><th>Type</th><th>Status</th><th>Result</th></tr></thead>
@@ -260,7 +265,44 @@ function PlaybookDetail({ id, onClose, onEdit }: { id: string; onClose: () => vo
           </table>
         </>
       )}
+      {executeOpen && <ExecutePlaybookModal playbookId={id} playbookName={pb.name} onClose={() => setExecuteOpen(false)} />}
     </Drawer>
+  );
+}
+
+function ExecutePlaybookModal({ playbookId, playbookName, onClose }: { playbookId: string; playbookName: string; onClose: () => void }) {
+  const [caseId, setCaseId] = useState('');
+  const [q, setQ] = useState('');
+  const cases = useQuery({
+    queryKey: ['cases-for-playbook', q],
+    queryFn: () => get<{ items: CaseSummary[] }>('/api/cases', { status: ['open', 'in_progress'], q: q || undefined, limit: 20 }),
+  });
+  const execute = useAct(
+    () => post(`/api/playbooks/${playbookId}/execute`, { case_id: caseId || null }),
+    ['playbooks', 'playbook', 'case-pb-runs'],
+    'Playbook started',
+    onClose,
+  );
+
+  return (
+    <Modal title={`Execute: ${playbookName}`} onClose={onClose}>
+      <Field label="Run against a case (optional)" id="exec-case">
+        <input placeholder="Search cases…" aria-label="Search cases" value={q} onChange={(e) => setQ(e.target.value)} style={{ marginBottom: 6 }} />
+        <select id="exec-case" value={caseId} onChange={(e) => setCaseId(e.target.value)} size={Math.min((cases.data?.items.length ?? 0) + 1, 6)} style={{ width: '100%' }}>
+          <option value="">No case (manual run)</option>
+          {cases.data?.items.map((c) => (
+            <option key={c.id} value={c.id}>#{c.number} {c.title} ({c.severity} · {c.status})</option>
+          ))}
+        </select>
+      </Field>
+      {execute.error && <ErrorBox error={execute.error} />}
+      <div className="row" style={{ gap: 8, marginTop: 12 }}>
+        <button className="btn primary" disabled={execute.isPending} onClick={() => execute.mutate(undefined)}>
+          {execute.isPending ? 'Starting…' : caseId ? 'Run against case' : 'Run manually'}
+        </button>
+        <button className="btn" onClick={onClose}>Cancel</button>
+      </div>
+    </Modal>
   );
 }
 

@@ -120,6 +120,10 @@
           "description": "Cases: close (default minimum role: l2)"
         },
         {
+          "name": "cases.delete",
+          "description": "Cases: delete (default minimum role: l2)"
+        },
+        {
           "name": "cases.read",
           "description": "Cases: read (default minimum role: viewer)"
         },
@@ -328,6 +332,14 @@
           "description": "Ueba: write (default minimum role: l2)"
         },
         {
+          "name": "uptime.read",
+          "description": "Uptime: read (default minimum role: l1)"
+        },
+        {
+          "name": "uptime.write",
+          "description": "Uptime: write (default minimum role: l2)"
+        },
+        {
           "name": "users.provision",
           "description": "Users: provision (default minimum role: admin)"
         },
@@ -376,6 +388,7 @@
           "automation.read",
           "automation.write",
           "cases.close",
+          "cases.delete",
           "cases.read",
           "cases.write",
           "clients.manage_members",
@@ -428,6 +441,8 @@
           "threat_intel.write",
           "ueba.read",
           "ueba.write",
+          "uptime.read",
+          "uptime.write",
           "users.provision",
           "vulns.read",
           "vulns.write",
@@ -449,17 +464,12 @@
           "admin.settings",
           "admin.tokens",
           "admin.users",
-          "alerts.delete",
           "alerts.read",
-          "alerts.triage",
-          "alerts.tune",
           "assets.read",
           "assets.write",
           "automation.read",
           "automation.write",
-          "cases.close",
           "cases.read",
-          "cases.write",
           "clients.manage_members",
           "clients.read",
           "clients.write",
@@ -510,6 +520,8 @@
           "threat_intel.write",
           "ueba.read",
           "ueba.write",
+          "uptime.read",
+          "uptime.write",
           "users.provision",
           "vulns.read",
           "vulns.write",
@@ -559,6 +571,7 @@
           "servers.read",
           "threat_intel.read",
           "ueba.read",
+          "uptime.read",
           "vulns.read",
           "warroom.read",
           "warroom.write"
@@ -605,6 +618,7 @@
               "servers.read",
               "threat_intel.read",
               "ueba.read",
+              "uptime.read",
               "vulns.read",
               "warroom.read",
               "warroom.write"
@@ -622,6 +636,7 @@
               "assets.write",
               "automation.read",
               "cases.close",
+              "cases.delete",
               "compliance.write",
               "copilot.write",
               "correlation.write",
@@ -636,6 +651,7 @@
               "simulation.read",
               "threat_intel.write",
               "ueba.write",
+              "uptime.write",
               "vulns.write",
               "warroom.manage"
             ]

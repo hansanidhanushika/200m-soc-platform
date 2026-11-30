@@ -481,7 +481,13 @@ def put_sla(body: SlaIn, p: Principal = Depends(require_admin_step_up("admin.set
 
 
 # ------------------------------------------------------------------------ settings & retention
-EDITABLE = {"alert_dedup_minutes": (1, 120), "reputation_dedup_minutes": (5, 1440), "enrichment_cache_hours": (1, 168), "receipt_retention_days": (2, 90), "outbox_retention_days": (1, 30), "approval_window_minutes": (5, 1440), "response_max_per_hour": (1, 500)}
+EDITABLE = {
+    "alert_retention_enabled": (0, 1),
+    "low_alert_resolve_interval_hours": (0, 168),
+    "low_alert_minimum_age_hours": (0, 720),
+    "uptime_check_retention_days": (1, 365),
+    "uptime_summary_retention_days": (1, 3650),
+    "alert_dedup_minutes": (1, 120), "reputation_dedup_minutes": (5, 1440), "enrichment_cache_hours": (1, 168), "receipt_retention_days": (2, 90), "outbox_retention_days": (1, 30), "approval_window_minutes": (5, 1440), "response_max_per_hour": (1, 500)}
 
 
 @router.get("/admin/settings")

@@ -14,30 +14,33 @@ from sqlalchemy.engine import CursorResult
 
 from ..config import get_settings
 from ..db import session_factory, session_scope
+from ..deps import Principal
 from ..models import Alert, AlertReceipt, EnrichmentJob, OidcState, Outbox, ReportJob, RetentionPolicy, SessionRecord, WebhookReplay, utcnow
-from ..services import events, keycloak_sync, notifications, playbooks_engine, polling, reports, response
-from ..services.settings_svc import get_setting
+from ..services import events, keycloak_sync, notifications, playbooks_engine, polling, reports, response, uptime
+from ..services.settings_svc import get_setting, set_setting, system_user
 from ..sla import check_breaches
-
-_last_low_clear_date: str | None = None
 
 log = logging.getLogger("soc.workers")
 
 
 def clear_low_alerts() -> int:
-    """Auto-resolve low and info severity alerts once per day."""
-    global _last_low_clear_date
-    today = utcnow().strftime("%Y-%m-%d")
-    if _last_low_clear_date == today:
-        return 0
+    """Resolve low and informational alerts during each configured UTC interval."""
     with session_scope() as db:
+        hours = int(get_setting(db, "low_alert_resolve_interval_hours"))
+        if hours == 0:
+            return 0
+        now = utcnow()
+        slot = f"{hours}:{int(now.timestamp()) // (hours * 3600)}"
+        if slot == get_setting(db, "last_low_alert_resolve_slot"):
+            return 0
+        minimum_age = timedelta(hours=int(get_setting(db, "low_alert_minimum_age_hours")))
         stale = db.execute(
             select(Alert).where(
                 Alert.severity.in_(["low", "info"]),
                 Alert.status.notin_(["resolved", "false_positive"]),
+                Alert.time <= now - minimum_age,
             )
         ).scalars().all()
-        now = utcnow()
         for a in stale:
             a.status = "resolved"
             a.resolved_at = now
@@ -45,7 +48,7 @@ def clear_low_alerts() -> int:
                 a.acknowledged_at = now
             a.version += 1
         count = len(stale)
-    _last_low_clear_date = today
+        set_setting(db, "last_low_alert_resolve_slot", slot)
     if count:
         log.info("daily cleanup: resolved %d low/info alerts", count)
     return count
@@ -66,6 +69,8 @@ def tick_maintenance() -> None:
         db.execute(delete(SessionRecord).where(SessionRecord.expires_at < now - timedelta(days=7)))
     prune_bookkeeping()
     clear_low_alerts()
+    uptime.purge_old_checks()
+    apply_alert_retention()
 
 
 PRUNE_CHUNK = 20_000  # rows per table per maintenance tick (30 s): a large backlog drains in hours without long locks
@@ -87,18 +92,39 @@ def prune_bookkeeping() -> dict[str, int]:
     return out
 
 
+def apply_alert_retention() -> int:
+    """Remove one batch of expired alerts through the normal audited deletion path."""
+    from ..api.alerts import _delete_alerts
+
+    with session_scope() as db:
+        if not get_setting(db, "alert_retention_enabled"):
+            return 0
+        policy = db.scalar(select(RetentionPolicy).where(RetentionPolicy.dataset == "alerts").with_for_update())
+        if policy is None or policy.legal_hold:
+            return 0
+        ids = list(db.scalars(
+            select(Alert.id).where(
+                Alert.time < utcnow() - timedelta(days=policy.days),
+                Alert.case_id.is_(None),
+                Alert.status.in_(["resolved", "false_positive"]),
+            ).order_by(Alert.time, Alert.id).limit(200).with_for_update(skip_locked=True)
+        ))
+        if not ids:
+            return 0
+        principal = Principal(user=system_user(db), session=None, token=None, client_ids=None, ip="", correlation_id="")
+        return _delete_alerts(db, principal, ids, strict=False)
+
+
 def apply_retention() -> dict[str, int]:
     """Delete data past retention (never when legal hold is set; audit is never deleted before its policy)."""
-    out: dict[str, int] = {}
+    out = {"alerts": apply_alert_retention()}
     with session_scope() as db:
         now = utcnow()
         for pol in db.execute(select(RetentionPolicy)).scalars():
             if pol.legal_hold:
                 continue
             cutoff = now - timedelta(days=pol.days)
-            if pol.dataset == "alerts":
-                r = db.execute(delete(Alert).where(Alert.time < cutoff, Alert.case_id.is_(None), Alert.status.in_(["resolved", "false_positive"])))
-            elif pol.dataset == "reports":
+            if pol.dataset == "reports":
                 r = db.execute(delete(ReportJob).where(ReportJob.created_at < cutoff))
             elif pol.dataset == "raw_events":
                 r = db.execute(delete(EnrichmentJob).where(EnrichmentJob.created_at < cutoff))
@@ -134,6 +160,7 @@ def start_workers(app: FastAPI) -> None:
         Worker("outbox", s.outbox_tick_seconds, lambda: events.dispatch_once(sf), stop),
         Worker("poll", s.poll_tick_seconds, lambda: polling.poll_due(sf), stop),
         Worker("maintenance", 30, tick_maintenance, stop),
+        Worker("uptime", 60, lambda: uptime.run_checks(sf), stop),
     ]
     if s.keycloak_sync_minutes > 0:
         ws.append(Worker("keycloak-sync", s.keycloak_sync_minutes * 60, lambda: keycloak_sync.run_scheduled(sf), stop))

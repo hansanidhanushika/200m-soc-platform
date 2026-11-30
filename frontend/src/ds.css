@@ -168,6 +168,7 @@ html[data-theme] :is(.main-shell, .drawer, .modal) .btn.danger:hover { backgroun
 
 /* Details drawer: readable width, clear header, two-column facts, sections as quiet cards. */
 html[data-theme] .drawer { width: min(600px, 100vw); padding: 18px 22px 28px; background: var(--surface); border-left: 1px solid var(--border); box-shadow: -12px 0 32px rgb(0 0 0 / 28%); }
+html[data-theme] .drawer.drawer-wide { width: min(860px, 96vw); }
 html[data-theme] .drawer > .eyebrow { margin-bottom: 6px; font-size: 11px; letter-spacing: .08em; color: var(--muted); }
 html[data-theme] .drawer > h2 { display: flex; align-items: center; gap: 10px; margin: 0 36px 14px 0; font-size: 18px; font-weight: 600; line-height: 1.35; }
 html[data-theme] .drawer > .close { top: 12px; right: 12px; width: 32px; height: 32px; border-radius: var(--radius-sm); }
