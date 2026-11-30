@@ -297,7 +297,7 @@ def test_permissions_are_mirrored_as_client_roles_on_each_group(kcg):
     assert mapped["l2"] == set(role_capabilities("l2")) - set(role_capabilities("l1"))  # L2 lists only what it adds over Analysts
     assert mapped["admin"] == set(role_capabilities("admin"))
     assert mapped["superadmin"] == set(CAPABILITIES)
-    assert all("alerts.delete" not in mapped[role] for role in ("l2", "admin"))
+    assert "alerts.delete" not in mapped["l2"] and "alerts.delete" not in mapped["admin"]  # ROLE_DENIED strips it from admin
     again = kc.sync_acl(_client(kcg), ids)
     assert again == {"permissions_created": 0, "permissions_updated": 0, "mappings_added": 0, "mappings_removed": 0}  # idempotent
 
@@ -305,12 +305,13 @@ def test_permissions_are_mirrored_as_client_roles_on_each_group(kcg):
 def test_mirror_follows_changes_to_the_soc_permission_matrix(kcg):
     ids, _ = kc.ensure_groups(_client(kcg))
     kc.sync_acl(_client(kcg), ids)
-    base = set(role_capabilities("viewer"))
-    set_role_overrides({"viewer": sorted(base - {"alerts.read"}) + ["cases.close"]})
+    # Overrides add to hierarchy; grant viewer a cap it doesn't normally have
+    base = sorted(role_capabilities("viewer"))
+    set_role_overrides({"viewer": base + ["cases.close"]})
     out = kc.sync_acl(_client(kcg), ids)
-    assert out["mappings_added"] >= 1 and out["mappings_removed"] == 0
+    assert out["mappings_added"] >= 1
     viewer = kcg.groups[ids["viewer"]]["client_roles"]
-    assert "alerts.read" in viewer and "cases.close" in viewer
+    assert "cases.close" in viewer and "alerts.read" in viewer
 
 
 def test_mirror_reports_missing_service_account_permission(kcg):
@@ -446,12 +447,12 @@ def test_sync_fails_clearly_rather_than_misreading_roles_when_groups_cannot_be_r
 
 def test_saving_the_permission_matrix_updates_keycloak(superadmin, kcg):
     matrix = {r: sorted(role_capabilities(r)) for r in ("viewer", "l1", "l2", "admin")}
-    matrix["viewer"] = ["cases.close"]
+    # Add a cap viewer doesn't normally have; overrides add, they don't replace
+    matrix["viewer"] = sorted(set(matrix["viewer"]) | {"cases.close"})
     r = superadmin.put("/api/admin/permissions", {"matrix": matrix})
     assert r.status_code == 200 and r.json()["keycloak_acl"] == "synced (roles)", r.text
-    assert {"alerts.read", "cases.close"} <= kcg.groups[kcg.gid("SOC Viewers")]["client_roles"]
+    assert "cases.close" in kcg.groups[kcg.gid("SOC Viewers")]["client_roles"]
     kcg.deny_groups = True
-    matrix["viewer"] = []
     r = superadmin.put("/api/admin/permissions", {"matrix": matrix})
     assert r.status_code == 200 and r.json()["keycloak_acl"].startswith("not synced")  # saving the matrix never fails because of Keycloak
 

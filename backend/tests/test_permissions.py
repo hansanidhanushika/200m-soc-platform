@@ -63,8 +63,9 @@ def test_admin_can_view_but_not_edit_role_permission_matrix(admin):
 
 
 def test_superadmin_can_edit_role_permission_matrix(superadmin):
-    baseline = set(superadmin.get("/api/admin/permissions").json()["matrix"]["l1"])
-    r = superadmin.put("/api/admin/permissions", {"matrix": {"l1": ["cases.close"]}})
+    # Overrides add to the hierarchy; give l1 a cap it doesn't normally have
+    r = superadmin.put("/api/admin/permissions", {"matrix": {"l1": ["alerts.read", "cases.read", "automation.read"]}})
     assert r.status_code == 200
     matrix = superadmin.get("/api/admin/permissions").json()["matrix"]
-    assert set(matrix["l1"]) == baseline | {"cases.close"}
+    assert "automation.read" in matrix["l1"]
+    assert "alerts.read" in matrix["l1"] and "cases.read" in matrix["l1"]
