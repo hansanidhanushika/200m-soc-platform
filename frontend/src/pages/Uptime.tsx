@@ -34,6 +34,21 @@ function rtColor(ms: number): string {
   return 'var(--bad)';
 }
 
+type Severity = 'critical' | 'high' | 'medium' | 'low';
+const SEVERITY_META: Record<Severity, { label: string; color: string; bg: string }> = {
+  critical: { label: 'Critical', color: '#ef4444', bg: 'rgba(239,68,68,.12)' },
+  high:     { label: 'High',     color: '#f97316', bg: 'rgba(249,115,22,.12)' },
+  medium:   { label: 'Medium',   color: '#eab308', bg: 'rgba(234,179,8,.12)' },
+  low:      { label: 'Low',      color: 'var(--ok)', bg: 'var(--ok-bg)' },
+};
+
+function getSeverity(m: Monitor): Severity {
+  if (m.status === 'down' && m.consecutive_failures >= m.fail_threshold) return 'critical';
+  if (m.status === 'down') return 'high';
+  if (m.status === 'degraded') return 'medium';
+  return 'low';
+}
+
 function uptimePercent(m: Monitor): number {
   if (!m.last_checked_at) return 0;
   const total = m.consecutive_failures + m.fail_threshold;
@@ -348,9 +363,11 @@ export default function Uptime() {
           {rows.map((m, i) => {
             const meta = STATUS_META[m.status] ?? STATUS_META.unknown;
             const pct = uptimePercent(m);
+            const sev = getSeverity(m);
+            const sevMeta = SEVERITY_META[sev];
             return (
               <button
-                key={m.id} type="button" className="uptime-card" data-status={m.status}
+                key={m.id} type="button" className="uptime-card" data-status={m.status} data-severity={sev}
                 style={{ '--_accent': meta.color, animationDelay: `${i * 40}ms` } as React.CSSProperties}
                 onClick={() => setSel(m.id)}
               >
@@ -358,7 +375,14 @@ export default function Uptime() {
                   <span className="uptime-card-status" style={{ background: meta.bg, color: meta.color }}>
                     <span className="uptime-status-dot" />{meta.label}
                   </span>
-                  <span className="uptime-card-type"><Wifi size={11} />{m.method}</span>
+                  <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                    {sev !== 'low' && (
+                      <span className="uptime-severity-badge" style={{ background: sevMeta.bg, color: sevMeta.color, borderColor: sevMeta.color }}>
+                        {sevMeta.label}
+                      </span>
+                    )}
+                    <span className="uptime-card-type"><Wifi size={11} />{m.method}</span>
+                  </div>
                 </div>
                 <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
                   <div style={{ flex: 1, minWidth: 0 }}>
@@ -405,12 +429,15 @@ export default function Uptime() {
       ) : (
         <div className="table-wrap">
           <table>
-            <thead><tr><th>Status</th><th>Name</th><th>URL</th><th>Since</th><th>Failures</th><th>Last check</th><th>Tags</th></tr></thead>
+            <thead><tr><th>Status</th><th>Severity</th><th>Name</th><th>URL</th><th>Since</th><th>Failures</th><th>Last check</th><th>Tags</th></tr></thead>
             <tbody>{rows.map((m) => {
               const meta = STATUS_META[m.status] ?? STATUS_META.unknown;
+              const sev = getSeverity(m);
+              const sevMeta = SEVERITY_META[sev];
               return (
                 <tr key={m.id} tabIndex={0} style={{ cursor: 'pointer' }} onClick={() => setSel(m.id)} onKeyDown={(e) => e.key === 'Enter' && setSel(m.id)}>
                   <td><span className="row" style={{ gap: 6, alignItems: 'center' }}><meta.icon size={14} style={{ color: meta.color }} />{meta.label}</span></td>
+                  <td><span className="uptime-severity-badge" style={{ background: sevMeta.bg, color: sevMeta.color, borderColor: sevMeta.color }}>{sevMeta.label}</span></td>
                   <td style={{ fontWeight: 600 }}>{m.name}</td>
                   <td style={{ maxWidth: 260, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontFamily: 'var(--font-mono)', fontSize: 12 }}>{m.url}</td>
                   <td style={{ fontSize: 12 }}>{durationSince(m.last_status_change)}</td>
@@ -498,10 +525,13 @@ function MonitorDrawer({ monitor: m, onClose }: { monitor: Monitor; onClose: () 
       <div style={{ display: 'flex', gap: 12, alignItems: 'center', marginBottom: 16 }}>
         <UptimeRing pct={pct} color={meta.color} size={72} />
         <div style={{ flex: 1 }}>
-          <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 6 }}>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 6, flexWrap: 'wrap' }}>
             <span className="uptime-card-status" style={{ background: meta.bg, color: meta.color }}>
               <span className="uptime-status-dot" />{meta.label}
             </span>
+            {(() => { const sev = getSeverity(m); const sm = SEVERITY_META[sev]; return sev !== 'low' ? (
+              <span className="uptime-severity-badge" style={{ background: sm.bg, color: sm.color, borderColor: sm.color }}>{sm.label}</span>
+            ) : null; })()}
             <span style={{ fontSize: 11, color: 'var(--muted)' }}>for {durationSince(m.last_status_change)}</span>
             {!editing && (
               <button className="btn small" onClick={startEdit} style={{ marginLeft: 'auto' }}>
