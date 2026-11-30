@@ -19,6 +19,11 @@ from .sessions import cookie_name, load_session
 UNSAFE = {"POST", "PUT", "PATCH", "DELETE"}
 
 
+def is_primary_superadmin_account(user: User) -> bool:
+    subject = get_settings().primary_superadmin_subject.strip()
+    return bool(subject and user.subject == subject)
+
+
 @dataclass
 class Principal:
     user: User
@@ -36,6 +41,10 @@ class Principal:
     def is_superadmin(self) -> bool:
         """Owner authority is interactive; API tokens never inherit approval bypass."""
         return self.user.role == "superadmin" and self.session is not None and self.token is None
+
+    @property
+    def is_primary_superadmin(self) -> bool:
+        return self.is_superadmin and is_primary_superadmin_account(self.user)
 
     def can(self, cap: str) -> bool:
         if self.token is not None and cap not in (self.token.scopes or []) and "*" not in (self.token.scopes or []):

@@ -43,6 +43,8 @@ function Users() {
   const sessions = useQuery({ queryKey: ['sessions'], queryFn: () => get<any[]>('/api/admin/sessions') });
   type SyncLast = { at: string; source: string; ok: boolean; error: string; disabled_accounts: string[] } | null;
   const syncStatus = useQuery({ queryKey: ['keycloak-sync'], queryFn: () => get<{ enabled: boolean; interval_minutes: number; last: SyncLast }>('/api/admin/users/sync'), enabled: authConfig.data?.auth_mode === 'oidc' && provisioning, refetchInterval: REFRESH_MS });
+  const canManage = (user: { id: string; role: string; is_primary_superadmin?: boolean }) =>
+    user.id !== me?.id && !user.is_primary_superadmin && (user.role !== 'superadmin' || me?.is_primary_superadmin === true);
   const [add, setAdd] = useState(false);
   const [edit, setEdit] = useState<any>(null);
   const [passwordUser, setPasswordUser] = useState<any>(null);
@@ -79,11 +81,11 @@ function Users() {
       )}
       {users.isLoading ? <Loading /> : users.error ? <ErrorBox error={users.error} /> : rows.length === 0 ? <Empty>No users match these filters.</Empty> : (
         <div className="table-wrap"><table><thead><tr><th>Email</th><th>Name</th><th>Role</th><th>Scope</th><th>Last login</th><th>State</th><th /></tr></thead>
-          <tbody>{rows.map((u) => <tr key={u.id}><td>{u.email}{oidc && u.identity_status === 'local' && <small className="block">Local account · needs Keycloak provisioning</small>}</td><td>{u.name}</td><td>{u.role}</td><td>{u.all_clients ? 'All clients' : `${u.client_ids.length} client(s)`}</td><td>{ago(u.last_login_at)}</td><td>{u.active ? 'Active' : 'Disabled'}</td>
-            <td className="row">{canProvision && u.id !== me?.id && u.role !== 'superadmin' && <button className="btn small" onClick={() => setPasswordUser(u)}>Reset password</button>}
-              {u.id !== me?.id && u.role !== 'superadmin' && <button className="btn small" onClick={() => setEdit(u)}>Edit</button>}{(u.role !== 'superadmin' || me?.role === 'superadmin') && <button className="btn small" onClick={() => revoke.mutate(u.id)}>Sign out everywhere</button>}
-              {u.id !== me?.id && u.role !== 'superadmin' && <button className="btn small" onClick={() => setActive.mutate({ id: u.id, active: !u.active })}>{u.active ? 'Disable' : 'Enable'}</button>}
-              {canProvision && u.id !== me?.id && u.role !== 'superadmin' && <button className="btn small danger" onClick={() => setDeleteTarget(u)}>Delete</button>}</td></tr>)}</tbody></table></div>
+          <tbody>{rows.map((u) => <tr key={u.id}><td>{u.email}{oidc && u.identity_status === 'local' && <small className="block">Local account · needs Keycloak provisioning</small>}</td><td>{u.name}</td><td>{u.is_primary_superadmin && u.role === 'superadmin' ? 'Primary super admin' : u.role}</td><td>{u.all_clients ? 'All clients' : `${u.client_ids.length} client(s)`}</td><td>{ago(u.last_login_at)}</td><td>{u.active ? 'Active' : 'Disabled'}</td>
+            <td className="row">{canProvision && canManage(u) && <button className="btn small" onClick={() => setPasswordUser(u)}>Reset password</button>}
+              {canManage(u) && <button className="btn small" onClick={() => setEdit(u)}>Edit</button>}{(canManage(u) || u.id === me?.id) && <button className="btn small" onClick={() => revoke.mutate(u.id)}>Sign out everywhere</button>}
+              {canManage(u) && <button className="btn small" onClick={() => setActive.mutate({ id: u.id, active: !u.active })}>{u.active ? 'Disable' : 'Enable'}</button>}
+              {canProvision && canManage(u) && <button className="btn small danger" onClick={() => setDeleteTarget(u)}>Delete</button>}</td></tr>)}</tbody></table></div>
       )}
       <h2 style={{ margin: '22px 0 8px' }}>Active sessions</h2>
       {sessions.data && sessions.data.length ? <div className="table-wrap"><table><thead><tr><th>User</th><th>IP</th><th>Started</th><th>Last seen</th></tr></thead><tbody>{sessions.data.map((s) => <tr key={s.id}><td>{s.user}</td><td className="mono">{s.ip}</td><td>{ago(s.created_at)}</td><td>{ago(s.last_seen_at)}</td></tr>)}</tbody></table></div> : <Empty>No active sessions.</Empty>}
@@ -195,12 +197,12 @@ function UserPassword({ u, oidc, onClose }: { u: any; oidc: boolean; onClose: ()
 function EditUser({ u, canChangeRole, clients, onClose }: { u: any; canChangeRole: boolean; clients: any[]; onClose: () => void }) {
   const toast = useToast();
   const [v, setV] = useState({ name: u.name, email: u.email, role: u.role, all_clients: u.all_clients, client_ids: u.client_ids as string[] });
-  const m = useAct(() => patch(`/api/admin/users/${u.id}`, { name: v.name, ...(v.email.trim().toLowerCase() !== u.email ? { email: v.email } : {}), ...(!canChangeRole || v.role === u.role ? {} : { role: v.role }), all_clients: v.all_clients, client_ids: v.client_ids }), ['users', 'approvals'], undefined, (r) => { toast(r.pending_approval ? 'Admin promotion sent for second-admin approval' : 'User updated'); onClose(); });
+  const m = useAct(() => patch(`/api/admin/users/${u.id}`, { name: v.name, ...(v.email.trim().toLowerCase() !== u.email ? { email: v.email } : {}), ...(!canChangeRole || u.role === 'superadmin' || v.role === u.role ? {} : { role: v.role }), all_clients: v.all_clients, client_ids: v.client_ids }), ['users', 'approvals'], undefined, (r) => { toast(r.pending_approval ? 'Admin promotion sent for second-admin approval' : 'User updated'); onClose(); });
   return (
     <Modal title={`Edit ${u.email}`} onClose={onClose}>
       <Field label="Email" id="ee"><input id="ee" type="email" disabled={!canChangeRole} value={v.email} onChange={(e) => setV({ ...v, email: e.target.value })} /></Field>
       <Field label="Name" id="en"><input id="en" value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} /></Field>
-      <Field label="Role" id="er"><select id="er" disabled={!canChangeRole} value={v.role} onChange={(e) => setV({ ...v, role: e.target.value })}>{['viewer', 'l1', 'l2', 'admin'].map((r) => <option key={r}>{r}</option>)}</select></Field>
+      <Field label="Role" id="er"><select id="er" disabled={!canChangeRole || u.role === 'superadmin'} value={v.role} onChange={(e) => setV({ ...v, role: e.target.value })}>{(u.role === 'superadmin' ? ['superadmin'] : ['viewer', 'l1', 'l2', 'admin']).map((r) => <option key={r}>{r}</option>)}</select></Field>
       <ClientPicker clients={clients} sel={v.client_ids} all={v.all_clients} onSel={(s) => setV({ ...v, client_ids: s })} onAll={(b) => setV({ ...v, all_clients: b })} />
       <p style={{ color: 'var(--muted)', fontSize: 13 }}>Per-user permission overrides are managed on the <strong>Permissions</strong> tab.</p>
       {m.error && <ErrorBox error={m.error} />}

@@ -49,3 +49,40 @@ def test_email_collision_does_not_change_account(admin, make_session):
     email = admin.get('/api/auth/me').json()['email']
     assert admin.patch(f'/api/admin/users/{uid}', {'email': email}).status_code == 409
     assert target.get('/api/auth/me').json()['email'] == 'viewer@t.local'
+
+
+def test_only_configured_primary_can_manage_other_superadmins(make_session, monkeypatch):
+    from app.config import get_settings
+
+    primary = make_session('primary@t.local', 'superadmin')
+    peer = make_session('peer@t.local', 'superadmin')
+    outsider = make_session('outsider@t.local', 'superadmin')
+    primary_id = primary.get('/api/auth/me').json()['id']
+    peer_id = peer.get('/api/auth/me').json()['id']
+    outsider_id = outsider.get('/api/auth/me').json()['id']
+    monkeypatch.setattr(get_settings(), 'primary_superadmin_subject', 'dev:primary@t.local')
+
+    assert primary.get('/api/auth/me').json()['is_primary_superadmin']
+    assert not peer.get('/api/auth/me').json()['is_primary_superadmin']
+    entries = {u['id']: u for u in primary.get('/api/admin/users').json()}
+    assert entries[primary_id]['is_primary_superadmin']
+    assert not entries[peer_id]['is_primary_superadmin']
+    for target_id in (primary_id, outsider_id):
+        assert peer.patch(f'/api/admin/users/{target_id}', {'active': False}).status_code == 403
+        assert peer.delete(f'/api/admin/users/{target_id}').status_code == 403
+        assert peer.post(f'/api/admin/users/{target_id}/revoke-sessions', {}).status_code == 403
+    assert primary.patch(f'/api/admin/users/{peer_id}', {'name': 'Updated peer'}).json()['name'] == 'Updated peer'
+    assert primary.delete(f'/api/admin/users/{primary_id}').status_code == 403
+    assert primary.delete(f'/api/admin/users/{peer_id}').status_code == 200
+    assert peer.get('/api/auth/me').status_code == 401
+
+
+def test_configured_subject_without_superadmin_role_grants_no_privilege(make_session, monkeypatch):
+    from app.config import get_settings
+
+    designated = make_session('designated@t.local', 'admin')
+    peer = make_session('protected-peer@t.local', 'superadmin')
+    peer_id = peer.get('/api/auth/me').json()['id']
+    monkeypatch.setattr(get_settings(), 'primary_superadmin_subject', 'dev:designated@t.local')
+    assert not designated.get('/api/auth/me').json()['is_primary_superadmin']
+    assert designated.delete(f'/api/admin/users/{peer_id}').status_code == 403

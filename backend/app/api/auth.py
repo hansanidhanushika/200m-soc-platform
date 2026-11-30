@@ -64,6 +64,7 @@ def me_payload(p: Principal) -> dict:
     caps = sorted(c for c in CAPABILITIES if p.can(c))
     return {
         "id": u.id, "email": u.email, "name": u.name, "role": u.role, "capabilities": caps,
+        "is_primary_superadmin": p.is_primary_superadmin,
         "all_clients": u.all_clients, "client_ids": None if p.client_ids is None else sorted(p.client_ids),
         "csrf_token": p.session.csrf_token if p.session else None,
         "step_up_until": p.session.step_up_until.isoformat() if p.session and p.session.step_up_until else None,
