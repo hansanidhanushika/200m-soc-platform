@@ -58,6 +58,7 @@ const NAV: { group: string; items: Item[] }[] = [
     { to: '/app/sigma', label: 'Detection rules', icon: FileCode2, cap: 'detections.read' },
   ] },
   { group: 'POSTURE', items: [
+    { to: '/app/uptime', label: 'Uptime Monitoring', icon: Activity, cap: 'integrations.read' },
     { to: '/app/servers', label: 'Servers', icon: Cpu, cap: 'servers.read' },
     { to: '/app/assets', label: 'Assets', icon: Server, cap: 'assets.read' },
     { to: '/app/vulnerabilities', label: 'Vulnerability Management', icon: AlertTriangle, cap: 'vulns.read' },
