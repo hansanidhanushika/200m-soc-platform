@@ -293,8 +293,22 @@ html[data-theme] .uptime-ring-label { position: absolute; display: flex; flex-di
 html[data-theme] .uptime-ring-label strong { font-size: 18px; font-weight: 800; font-variant-numeric: tabular-nums; }
 html[data-theme] .uptime-ring-label small { font-size: 9px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
 
+html[data-theme] .uptime-chart-tooltip { position: absolute; transform: translate(-50%, -100%); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 4px 8px; pointer-events: none; display: flex; flex-direction: column; align-items: center; gap: 1px; box-shadow: 0 2px 8px color-mix(in srgb, var(--text) 10%, transparent); z-index: 10; }
+html[data-theme] .uptime-chart-tooltip strong { font-size: 13px; font-variant-numeric: tabular-nums; }
+html[data-theme] .uptime-chart-tooltip small { font-size: 9px; color: var(--muted); white-space: nowrap; }
+
+html[data-theme] .uptime-edit-form { display: flex; flex-direction: column; gap: 10px; }
+html[data-theme] .uptime-edit-form label { display: flex; flex-direction: column; gap: 3px; font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+html[data-theme] .uptime-edit-form input[type="text"],
+html[data-theme] .uptime-edit-form input[type="url"],
+html[data-theme] .uptime-edit-form input[type="number"],
+html[data-theme] .uptime-edit-form select { padding: 7px 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2); color: var(--text); font-size: 13px; font-family: var(--font-mono); transition: border-color .15s; }
+html[data-theme] .uptime-edit-form input:focus,
+html[data-theme] .uptime-edit-form select:focus { border-color: var(--accent); outline: none; box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 20%, transparent); }
+
 @media (max-width: 650px) {
   html[data-theme] .uptime-grid { grid-template-columns: 1fr; }
   html[data-theme] .uptime-drawer-stats { flex-direction: column; }
   html[data-theme] .uptime-card-stats { grid-template-columns: repeat(2, 1fr); }
+  html[data-theme] .uptime-edit-form div[style*="grid"] { grid-template-columns: 1fr !important; }
 }
