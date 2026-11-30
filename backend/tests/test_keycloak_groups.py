@@ -295,8 +295,9 @@ def test_permissions_are_mirrored_as_client_roles_on_each_group(kcg):
     assert mapped["viewer"] == set(role_capabilities("viewer"))
     assert mapped["analysts"] == mapped["l1"] == set(role_capabilities("l1"))  # the L1 subgroup lists the full L1 set too
     assert mapped["l2"] == set(role_capabilities("l2")) - set(role_capabilities("l1"))  # L2 lists only what it adds over Analysts
-    assert mapped["admin"] == set(CAPABILITIES) == mapped["superadmin"]
-    assert "alerts.delete" not in mapped["l2"] and "alerts.delete" in mapped["admin"]
+    assert mapped["admin"] == set(role_capabilities("admin"))
+    assert mapped["superadmin"] == set(CAPABILITIES)
+    assert "alerts.delete" not in mapped["l2"] and "alerts.delete" not in mapped["admin"]  # ROLE_DENIED strips it from admin
     again = kc.sync_acl(_client(kcg), ids)
     assert again == {"permissions_created": 0, "permissions_updated": 0, "mappings_added": 0, "mappings_removed": 0}  # idempotent
 
