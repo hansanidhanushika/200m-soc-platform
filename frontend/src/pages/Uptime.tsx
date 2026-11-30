@@ -1,8 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, CheckCircle2, Edit3, ExternalLink, Globe, Pause, Save, Wifi, X, XCircle } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Edit3, ExternalLink, Globe, Pause, Plus, Save, Wifi, X, XCircle } from 'lucide-react';
 import { useCallback, useMemo, useState } from 'react';
 import { Drawer, Empty, ErrorBox, Loading, PageHead, SearchBox } from '../components/ui';
-import { get, patch as apiPatch } from '../lib/api';
+import { get, patch as apiPatch, post } from '../lib/api';
 import { ago } from '../lib/format';
 import { REFRESH_MS } from '../lib/refresh';
 
@@ -145,6 +145,7 @@ export default function Uptime() {
   const [search, setSearch] = useState('');
   const [view, setView] = useState<'cards' | 'table'>('cards');
   const [sel, setSel] = useState<string | null>(null);
+  const [showCreate, setShowCreate] = useState(false);
 
   const summaryQ = useQuery({ queryKey: ['uptime-summary'], queryFn: () => get<Summary>('/api/uptime/summary'), refetchInterval: REFRESH_MS });
   const monitorsQ = useQuery({
@@ -186,6 +187,7 @@ export default function Uptime() {
           <button role="tab" aria-selected={view === 'table'} className={`btn small${view === 'table' ? ' primary' : ''}`} onClick={() => setView('table')}>Table</button>
         </div>
         {(filter || search) && <button className="btn small" onClick={() => { setFilter(''); setSearch(''); }}>Clear filters</button>}
+        <button className="btn primary small" onClick={() => setShowCreate(true)} style={{ marginLeft: 'auto' }}><Plus size={14} /> Add Monitor</button>
       </div>
 
       {rows.length === 0 ? <Empty>No monitors match this filter.</Empty> : view === 'cards' ? (
@@ -257,6 +259,7 @@ export default function Uptime() {
       )}
 
       {selMonitor && <MonitorDrawer monitor={selMonitor} onClose={() => setSel(null)} />}
+      {showCreate && <CreateMonitorDrawer onClose={() => setShowCreate(false)} />}
     </>
   );
 }
@@ -416,6 +419,82 @@ function MonitorDrawer({ monitor: m, onClose }: { monitor: Monitor; onClose: () 
         <dt>Updated</dt><dd>{ago(m.updated_at)}</dd>
         {m.created_by && <><dt>Created by</dt><dd>{m.created_by}</dd></>}
       </dl>
+    </Drawer>
+  );
+}
+
+/* ---- Create monitor drawer ---- */
+type CreateForm = {
+  name: string; url: string; method: string;
+  timeout_seconds: number; expected_status: number;
+  fail_threshold: number; enabled: boolean; tags: string;
+};
+
+const CREATE_DEFAULTS: CreateForm = {
+  name: '', url: '', method: 'HEAD',
+  timeout_seconds: 10, expected_status: 200,
+  fail_threshold: 2, enabled: true, tags: '',
+};
+
+function CreateMonitorDrawer({ onClose }: { onClose: () => void }) {
+  const qc = useQueryClient();
+  const [form, setForm] = useState<CreateForm>(CREATE_DEFAULTS);
+
+  const mutation = useMutation({
+    mutationFn: (body: Record<string, unknown>) => post('/api/uptime/monitors', body),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['uptime-monitors'] });
+      qc.invalidateQueries({ queryKey: ['uptime-summary'] });
+      onClose();
+    },
+  });
+
+  const submit = () => {
+    const tags = form.tags.split(',').map((t) => t.trim()).filter(Boolean);
+    mutation.mutate({
+      name: form.name, url: form.url, method: form.method,
+      timeout_seconds: form.timeout_seconds, expected_status: form.expected_status,
+      fail_threshold: form.fail_threshold, enabled: form.enabled, tags,
+    });
+  };
+
+  const set = <K extends keyof CreateForm>(k: K, v: CreateForm[K]) => setForm((f) => ({ ...f, [k]: v }));
+  const valid = form.name.length > 0 && form.url.length >= 8;
+
+  return (
+    <Drawer title="Add Monitor" onClose={onClose}>
+      <div className="uptime-edit-form">
+        <label>Name<input type="text" value={form.name} onChange={(e) => set('name', e.target.value)} placeholder="My Website" autoFocus /></label>
+        <label>URL<input type="url" value={form.url} onChange={(e) => set('url', e.target.value)} placeholder="https://example.com" /></label>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+          <label>Method
+            <select value={form.method} onChange={(e) => set('method', e.target.value)}>
+              <option value="HEAD">HEAD</option>
+              <option value="GET">GET</option>
+            </select>
+          </label>
+          <label>Expected status<input type="number" min={100} max={599} value={form.expected_status} onChange={(e) => set('expected_status', +e.target.value)} /></label>
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+          <label>Timeout (s)<input type="number" min={1} max={30} value={form.timeout_seconds} onChange={(e) => set('timeout_seconds', +e.target.value)} /></label>
+          <label>Fail threshold<input type="number" min={1} max={10} value={form.fail_threshold} onChange={(e) => set('fail_threshold', +e.target.value)} /></label>
+        </div>
+        <label>Tags (comma-separated)<input type="text" value={form.tags} onChange={(e) => set('tags', e.target.value)} placeholder="prod, api, critical" /></label>
+        <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
+          <input type="checkbox" checked={form.enabled} onChange={(e) => set('enabled', e.target.checked)} style={{ width: 16, height: 16 }} />
+          Start monitoring immediately
+        </label>
+
+        <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
+          <button className="btn primary small" onClick={submit} disabled={!valid || mutation.isPending}>
+            <Plus size={13} /> {mutation.isPending ? 'Creating…' : 'Create Monitor'}
+          </button>
+          <button className="btn small" onClick={onClose} disabled={mutation.isPending}>
+            <X size={13} /> Cancel
+          </button>
+        </div>
+        {mutation.isError && <div style={{ color: 'var(--bad)', fontSize: 12, marginTop: 8 }}>Failed: {String((mutation.error as Error)?.message ?? mutation.error)}</div>}
+      </div>
     </Drawer>
   );
 }
