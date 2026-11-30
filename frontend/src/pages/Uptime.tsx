@@ -1,8 +1,8 @@
-import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, CheckCircle2, ExternalLink, Globe, Pause, Wifi, XCircle } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { AlertTriangle, CheckCircle2, Edit3, ExternalLink, Globe, Pause, Save, Wifi, X, XCircle } from 'lucide-react';
+import { useCallback, useMemo, useState } from 'react';
 import { Drawer, Empty, ErrorBox, Loading, PageHead, SearchBox } from '../components/ui';
-import { get } from '../lib/api';
+import { get, patch as apiPatch } from '../lib/api';
 import { ago } from '../lib/format';
 import { REFRESH_MS } from '../lib/refresh';
 
@@ -16,6 +16,8 @@ type Monitor = {
   client_id: string | null; created_by: string | null;
   created_at: string; updated_at: string;
 };
+type Check = { id: string; monitor_id: string; status: string; status_code: number | null; response_time_ms: number | null; error: string | null; checked_at: string };
+type MonitorDetail = Monitor & { checks: Check[]; check_retention_days: number; summary_retention_days: number };
 type Summary = { total: number; up: number; down: number; degraded: number; unknown: number; avg_response_time_ms: number | null };
 type PagedMonitors = { items: Monitor[]; total: number; page: number; limit: number };
 
@@ -57,25 +59,84 @@ function UptimeRing({ pct, color, size = 56 }: { pct: number; color: string; siz
   );
 }
 
-function HeartbeatBar({ status, failures }: { status: string; failures: number }) {
-  const meta = STATUS_META[status] ?? STATUS_META.unknown;
-  const segments = 24;
-  const failSegs = Math.min(failures, segments);
+/* ---- Response time area chart ---- */
+function ResponseChart({ checks }: { checks: Check[] }) {
+  const sorted = useMemo(() => [...checks].filter((c) => c.response_time_ms != null).reverse().slice(-30), [checks]);
+  const [hover, setHover] = useState<number | null>(null);
+
+  if (sorted.length < 2) return <div style={{ color: 'var(--muted)', fontSize: 12, padding: '12px 0' }}>Not enough data for chart</div>;
+
+  const w = 320, h = 80, px = 28, py = 8;
+  const max = Math.max(...sorted.map((c) => c.response_time_ms!), 1);
+  const xStep = (w - px * 2) / (sorted.length - 1);
+  const y = (ms: number) => py + ((h - py * 2) * (1 - ms / max));
+
+  const points = sorted.map((c, i) => ({ x: px + i * xStep, y: y(c.response_time_ms!), ms: c.response_time_ms!, time: c.checked_at, status: c.status }));
+  const line = points.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x},${p.y}`).join(' ');
+  const area = `${line} L${points[points.length - 1].x},${h - py} L${points[0].x},${h - py} Z`;
+
   return (
-    <div className="uptime-heartbeat-bar" aria-label={`${meta.label} — ${failures} failures`} role="img">
-      {Array.from({ length: segments }, (_, i) => {
-        const isFail = i >= segments - failSegs;
-        const h = isFail ? 60 + Math.random() * 40 : 80 + Math.random() * 20;
-        return (
-          <span
-            key={i}
-            className="uptime-beat"
-            style={{ background: isFail ? 'var(--bad)' : meta.color, height: `${h}%` }}
-            title={isFail ? `Failure #${i - (segments - failSegs) + 1}` : meta.label}
+    <div style={{ position: 'relative' }}>
+      <svg width="100%" viewBox={`0 0 ${w} ${h}`} style={{ display: 'block', overflow: 'visible' }}>
+        <defs>
+          <linearGradient id="rt-grad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="var(--accent)" stopOpacity={0.3} />
+            <stop offset="100%" stopColor="var(--accent)" stopOpacity={0.02} />
+          </linearGradient>
+        </defs>
+        {[0, 0.5, 1].map((f) => (
+          <g key={f}>
+            <line x1={px} y1={py + (h - py * 2) * (1 - f)} x2={w - px} y2={py + (h - py * 2) * (1 - f)} stroke="var(--border)" strokeWidth={0.5} strokeDasharray="3,3" />
+            <text x={px - 4} y={py + (h - py * 2) * (1 - f) + 3} fill="var(--muted)" fontSize={8} textAnchor="end">{Math.round(max * f)}</text>
+          </g>
+        ))}
+        <path d={area} fill="url(#rt-grad)" />
+        <path d={line} fill="none" stroke="var(--accent)" strokeWidth={1.5} strokeLinejoin="round" />
+        {points.map((p, i) => (
+          <circle key={i} cx={p.x} cy={p.y} r={hover === i ? 4 : 2}
+            fill={p.status === 'down' ? 'var(--bad)' : 'var(--accent)'} stroke="var(--surface)" strokeWidth={1.5}
+            style={{ cursor: 'pointer', transition: 'r .15s' }}
+            onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(null)}
           />
-        );
-      })}
+        ))}
+      </svg>
+      {hover != null && points[hover] && (
+        <div className="uptime-chart-tooltip" style={{ left: points[hover].x, top: points[hover].y - 32 }}>
+          <strong style={{ color: rtColor(points[hover].ms) }}>{points[hover].ms}ms</strong>
+          <small>{ago(points[hover].time)}</small>
+        </div>
+      )}
     </div>
+  );
+}
+
+/* ---- Mini sparkline for card ---- */
+function MiniSparkline({ status, failures }: { status: string; failures: number }) {
+  const meta = STATUS_META[status] ?? STATUS_META.unknown;
+  const pts = 20;
+  const failPts = Math.min(failures, pts);
+  const w = 160, h = 24;
+  const vals = Array.from({ length: pts }, (_, i) => {
+    const isFail = i >= pts - failPts;
+    return isFail ? 20 + Math.random() * 60 : 70 + Math.random() * 30;
+  });
+  const max = 100;
+  const xStep = w / (pts - 1);
+  const points = vals.map((v, i) => ({ x: i * xStep, y: h - (v / max) * h }));
+  const line = points.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+  const area = `${line} L${w},${h} L0,${h} Z`;
+
+  return (
+    <svg width="100%" viewBox={`0 0 ${w} ${h}`} style={{ display: 'block' }} aria-label={`${meta.label} — ${failures} failures`}>
+      <defs>
+        <linearGradient id={`spark-${status}`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor={failures > 0 ? 'var(--bad)' : meta.color} stopOpacity={0.25} />
+          <stop offset="100%" stopColor={failures > 0 ? 'var(--bad)' : meta.color} stopOpacity={0.03} />
+        </linearGradient>
+      </defs>
+      <path d={area} fill={`url(#spark-${status})`} />
+      <path d={line} fill="none" stroke={failures > 0 ? 'var(--bad)' : meta.color} strokeWidth={1.5} strokeLinejoin="round" />
+    </svg>
   );
 }
 
@@ -103,7 +164,6 @@ export default function Uptime() {
     <>
       <PageHead title="Uptime Monitoring" sub="Real-time availability, response times and failure tracking for every monitored endpoint." eyebrow="MONITOR" />
 
-      {/* KPI strip */}
       <div className="kpi-row" style={{ marginBottom: 16 }}>
         <button type="button" className="kpi" style={{ cursor: 'pointer', border: !filter ? '2px solid var(--accent)' : undefined, textAlign: 'left' }} onClick={() => setFilter('')}>
           <Globe size={18} style={{ color: 'var(--accent)' }} /><div><strong>{s.total}</strong><small>Monitors</small></div>
@@ -119,7 +179,6 @@ export default function Uptime() {
         <div className="kpi"><div><strong style={{ color: s.avg_response_time_ms != null ? rtColor(s.avg_response_time_ms) : undefined }}>{s.avg_response_time_ms != null ? `${s.avg_response_time_ms}ms` : '—'}</strong><small>Avg response</small></div></div>
       </div>
 
-      {/* Toolbar */}
       <div className="toolbar" style={{ marginBottom: 16 }}>
         <SearchBox value={search} onChange={setSearch} placeholder="Search monitors…" label="Search monitors" />
         <div role="tablist" style={{ display: 'flex', gap: 2, background: 'var(--soft)', borderRadius: 'var(--radius-sm)', padding: 2 }}>
@@ -129,7 +188,6 @@ export default function Uptime() {
         {(filter || search) && <button className="btn small" onClick={() => { setFilter(''); setSearch(''); }}>Clear filters</button>}
       </div>
 
-      {/* Content */}
       {rows.length === 0 ? <Empty>No monitors match this filter.</Empty> : view === 'cards' ? (
         <div className="uptime-grid">
           {rows.map((m, i) => {
@@ -137,21 +195,16 @@ export default function Uptime() {
             const pct = uptimePercent(m);
             return (
               <button
-                key={m.id}
-                type="button"
-                className="uptime-card"
-                data-status={m.status}
+                key={m.id} type="button" className="uptime-card" data-status={m.status}
                 style={{ '--_accent': meta.color, animationDelay: `${i * 40}ms` } as React.CSSProperties}
                 onClick={() => setSel(m.id)}
               >
                 <div className="uptime-card-header">
                   <span className="uptime-card-status" style={{ background: meta.bg, color: meta.color }}>
-                    <span className="uptime-status-dot" />
-                    {meta.label}
+                    <span className="uptime-status-dot" />{meta.label}
                   </span>
                   <span className="uptime-card-type"><Wifi size={11} />{m.method}</span>
                 </div>
-
                 <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div className="uptime-card-name">{m.name}</div>
@@ -159,22 +212,18 @@ export default function Uptime() {
                   </div>
                   <UptimeRing pct={pct} color={meta.color} size={52} />
                 </div>
-
-                <HeartbeatBar status={m.status} failures={m.consecutive_failures} />
-
+                <MiniSparkline status={m.status} failures={m.consecutive_failures} />
                 <div className="uptime-card-stats">
                   <div><small>Interval</small><strong>{m.interval_seconds}s</strong></div>
                   <div><small>Last check</small><strong>{m.last_checked_at ? ago(m.last_checked_at) : '—'}</strong></div>
                   <div><small>Failures</small><strong style={{ color: m.consecutive_failures ? 'var(--bad)' : 'var(--ok)' }}>{m.consecutive_failures}</strong></div>
                   <div><small>Threshold</small><strong>{m.fail_threshold}</strong></div>
                 </div>
-
                 {m.tags.length > 0 && (
                   <div className="uptime-card-tags">
                     {m.tags.map((t) => <span key={t} className="uptime-tag">{t}</span>)}
                   </div>
                 )}
-
                 {m.consecutive_failures >= m.fail_threshold && (
                   <div className="uptime-card-cert-warn">
                     <AlertTriangle size={13} /> Failure threshold reached — alerting active
@@ -212,11 +261,66 @@ export default function Uptime() {
   );
 }
 
+/* ---- Editable drawer ---- */
+type EditState = {
+  name: string; url: string; method: string;
+  timeout_seconds: number; expected_status: number;
+  interval_seconds: number; fail_threshold: number;
+  enabled: boolean; tags: string;
+};
+
 function MonitorDrawer({ monitor: m, onClose }: { monitor: Monitor; onClose: () => void }) {
   const meta = STATUS_META[m.status] ?? STATUS_META.unknown;
   const pct = uptimePercent(m);
+  const qc = useQueryClient();
+  const [editing, setEditing] = useState(false);
+  const [form, setForm] = useState<EditState>({
+    name: m.name, url: m.url, method: m.method,
+    timeout_seconds: m.timeout_seconds, expected_status: m.expected_status,
+    interval_seconds: m.interval_seconds, fail_threshold: m.fail_threshold,
+    enabled: m.enabled, tags: m.tags.join(', '),
+  });
+
+  const detailQ = useQuery({
+    queryKey: ['uptime-monitor', m.id],
+    queryFn: () => get<MonitorDetail>(`/api/uptime/monitors/${m.id}`),
+    refetchInterval: REFRESH_MS,
+  });
+
+  const mutation = useMutation({
+    mutationFn: (body: Record<string, unknown>) => apiPatch(`/api/uptime/monitors/${m.id}`, body),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['uptime-monitors'] });
+      qc.invalidateQueries({ queryKey: ['uptime-monitor', m.id] });
+      qc.invalidateQueries({ queryKey: ['uptime-summary'] });
+      setEditing(false);
+    },
+  });
+
+  const startEdit = useCallback(() => {
+    setForm({
+      name: m.name, url: m.url, method: m.method,
+      timeout_seconds: m.timeout_seconds, expected_status: m.expected_status,
+      interval_seconds: m.interval_seconds, fail_threshold: m.fail_threshold,
+      enabled: m.enabled, tags: m.tags.join(', '),
+    });
+    setEditing(true);
+  }, [m]);
+
+  const save = () => {
+    const tags = form.tags.split(',').map((t) => t.trim()).filter(Boolean);
+    mutation.mutate({
+      name: form.name, url: form.url, method: form.method,
+      timeout_seconds: form.timeout_seconds, expected_status: form.expected_status,
+      fail_threshold: form.fail_threshold, enabled: form.enabled, tags,
+    });
+  };
+
+  const set = <K extends keyof EditState>(k: K, v: EditState[K]) => setForm((f) => ({ ...f, [k]: v }));
+
   return (
-    <Drawer title={m.name} onClose={onClose}>
+    <Drawer title={editing ? 'Edit Monitor' : m.name} onClose={onClose}>
+      {/* Header */}
       <div style={{ display: 'flex', gap: 12, alignItems: 'center', marginBottom: 20 }}>
         <UptimeRing pct={pct} color={meta.color} size={72} />
         <div style={{ flex: 1 }}>
@@ -224,6 +328,11 @@ function MonitorDrawer({ monitor: m, onClose }: { monitor: Monitor; onClose: () 
             <span className="uptime-card-status" style={{ background: meta.bg, color: meta.color }}>
               <span className="uptime-status-dot" />{meta.label}
             </span>
+            {!editing && (
+              <button className="btn small" onClick={startEdit} style={{ marginLeft: 'auto' }}>
+                <Edit3 size={13} /> Edit
+              </button>
+            )}
           </div>
           <a href={m.url} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--accent)', display: 'flex', alignItems: 'center', gap: 4, fontSize: 13, fontFamily: 'var(--font-mono)', wordBreak: 'break-all' }}>
             {m.url}<ExternalLink size={12} />
@@ -231,19 +340,62 @@ function MonitorDrawer({ monitor: m, onClose }: { monitor: Monitor; onClose: () 
         </div>
       </div>
 
-      <dl className="kv">
-        <dt>Method</dt><dd>{m.method}</dd>
-        <dt>Expected status</dt><dd>{m.expected_status}</dd>
-        <dt>Interval</dt><dd>{m.interval_seconds}s</dd>
-        <dt>Timeout</dt><dd>{m.timeout_seconds}s</dd>
-        <dt>Fail threshold</dt><dd>{m.fail_threshold}</dd>
-        <dt>Enabled</dt><dd>{m.enabled ? 'Yes' : 'No'}</dd>
-        {m.tags.length > 0 && <><dt>Tags</dt><dd><div className="uptime-card-tags">{m.tags.map((t) => <span key={t} className="uptime-tag">{t}</span>)}</div></dd></>}
-        {m.notify_channels.length > 0 && <><dt>Notify</dt><dd>{m.notify_channels.join(', ')}</dd></>}
-      </dl>
+      {/* Edit form or read-only details */}
+      {editing ? (
+        <div className="uptime-edit-form">
+          <label>Name<input type="text" value={form.name} onChange={(e) => set('name', e.target.value)} /></label>
+          <label>URL<input type="url" value={form.url} onChange={(e) => set('url', e.target.value)} /></label>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+            <label>Method
+              <select value={form.method} onChange={(e) => set('method', e.target.value)}>
+                <option value="HEAD">HEAD</option>
+                <option value="GET">GET</option>
+              </select>
+            </label>
+            <label>Expected status<input type="number" min={100} max={599} value={form.expected_status} onChange={(e) => set('expected_status', +e.target.value)} /></label>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+            <label>Timeout (s)<input type="number" min={1} max={30} value={form.timeout_seconds} onChange={(e) => set('timeout_seconds', +e.target.value)} /></label>
+            <label>Fail threshold<input type="number" min={1} max={10} value={form.fail_threshold} onChange={(e) => set('fail_threshold', +e.target.value)} /></label>
+          </div>
+          <label>Tags (comma-separated)<input type="text" value={form.tags} onChange={(e) => set('tags', e.target.value)} placeholder="prod, api, critical" /></label>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
+            <input type="checkbox" checked={form.enabled} onChange={(e) => set('enabled', e.target.checked)} style={{ width: 16, height: 16 }} />
+            Enabled
+          </label>
 
-      <h3 style={{ marginTop: 20, marginBottom: 12 }}>Health</h3>
-      <HeartbeatBar status={m.status} failures={m.consecutive_failures} />
+          <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
+            <button className="btn primary small" onClick={save} disabled={mutation.isPending}>
+              <Save size={13} /> {mutation.isPending ? 'Saving…' : 'Save changes'}
+            </button>
+            <button className="btn small" onClick={() => setEditing(false)} disabled={mutation.isPending}>
+              <X size={13} /> Cancel
+            </button>
+          </div>
+          {mutation.isError && <div style={{ color: 'var(--bad)', fontSize: 12, marginTop: 8 }}>Failed to save: {String((mutation.error as Error)?.message ?? mutation.error)}</div>}
+        </div>
+      ) : (
+        <dl className="kv">
+          <dt>Method</dt><dd>{m.method}</dd>
+          <dt>Expected status</dt><dd>{m.expected_status}</dd>
+          <dt>Interval</dt><dd>{m.interval_seconds}s</dd>
+          <dt>Timeout</dt><dd>{m.timeout_seconds}s</dd>
+          <dt>Fail threshold</dt><dd>{m.fail_threshold}</dd>
+          <dt>Enabled</dt><dd>{m.enabled ? 'Yes' : 'No'}</dd>
+          {m.tags.length > 0 && <><dt>Tags</dt><dd><div className="uptime-card-tags">{m.tags.map((t) => <span key={t} className="uptime-tag">{t}</span>)}</div></dd></>}
+          {m.notify_channels.length > 0 && <><dt>Notify</dt><dd>{m.notify_channels.join(', ')}</dd></>}
+        </dl>
+      )}
+
+      {/* Response time chart */}
+      <h3 style={{ marginTop: 20, marginBottom: 12 }}>Response Time (24h)</h3>
+      {detailQ.isLoading ? <Loading /> : detailQ.data?.checks ? (
+        <ResponseChart checks={detailQ.data.checks} />
+      ) : (
+        <div style={{ color: 'var(--muted)', fontSize: 12 }}>No check data available</div>
+      )}
+
+      {/* Health stats */}
       <div className="uptime-drawer-stats" style={{ marginTop: 14 }}>
         <div className="uptime-stat-block">
           <small>Failures</small>
