@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, CheckCircle2, Edit3, ExternalLink, Globe, Pause, Plus, Save, Wifi, X, XCircle } from 'lucide-react';
-import { useCallback, useMemo, useState } from 'react';
+import { AlertTriangle, ArrowUpRight, CheckCircle2, Clock, Edit3, ExternalLink, Globe, Pause, Plus, Save, Wifi, X, XCircle } from 'lucide-react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { Drawer, Empty, ErrorBox, Loading, PageHead, SearchBox } from '../components/ui';
 import { get, patch as apiPatch, post } from '../lib/api';
 import { ago } from '../lib/format';
@@ -40,6 +40,18 @@ function uptimePercent(m: Monitor): number {
   return Math.max(0, Math.min(100, Math.round(((total - m.consecutive_failures) / total) * 100)));
 }
 
+function durationSince(iso: string | null): string {
+  if (!iso) return 'Unknown';
+  const diff = Date.now() - new Date(iso).getTime();
+  const mins = Math.floor(diff / 60000);
+  if (mins < 1) return 'Just now';
+  if (mins < 60) return `${mins}m`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `${hrs}h ${mins % 60}m`;
+  const days = Math.floor(hrs / 24);
+  return `${days}d ${hrs % 24}h`;
+}
+
 function UptimeRing({ pct, color, size = 56 }: { pct: number; color: string; size?: number }) {
   const r = (size - 6) / 2;
   const circ = 2 * Math.PI * r;
@@ -53,90 +65,231 @@ function UptimeRing({ pct, color, size = 56 }: { pct: number; color: string; siz
           style={{ transition: 'stroke-dashoffset .6s var(--ease)' }} />
       </svg>
       <div className="uptime-ring-label">
-        <strong style={{ color }}>{pct}%</strong>
+        <strong style={{ color, fontSize: size * 0.22 }}>{pct}%</strong>
       </div>
     </div>
   );
 }
 
-/* ---- Response time area chart ---- */
-function ResponseChart({ checks }: { checks: Check[] }) {
-  const sorted = useMemo(() => [...checks].filter((c) => c.response_time_ms != null).reverse().slice(-30), [checks]);
-  const [hover, setHover] = useState<number | null>(null);
+/* ---- Status Timeline Bar — shows up/down/degraded segments over 24h ---- */
+function StatusTimeline({ checks, height = 32 }: { checks: Check[]; height?: number }) {
+  const [hover, setHover] = useState<{ idx: number; x: number; y: number } | null>(null);
+  const ref = useRef<HTMLDivElement>(null);
 
-  if (sorted.length < 2) return <div style={{ color: 'var(--muted)', fontSize: 12, padding: '12px 0' }}>Not enough data for chart</div>;
+  const sorted = useMemo(() => [...checks].sort((a, b) => new Date(a.checked_at).getTime() - new Date(b.checked_at).getTime()), [checks]);
 
-  const w = 320, h = 80, px = 28, py = 8;
-  const max = Math.max(...sorted.map((c) => c.response_time_ms!), 1);
-  const xStep = (w - px * 2) / (sorted.length - 1);
-  const y = (ms: number) => py + ((h - py * 2) * (1 - ms / max));
+  if (sorted.length < 2) return <div style={{ color: 'var(--muted)', fontSize: 12, padding: '8px 0' }}>Not enough check data</div>;
 
-  const points = sorted.map((c, i) => ({ x: px + i * xStep, y: y(c.response_time_ms!), ms: c.response_time_ms!, time: c.checked_at, status: c.status }));
-  const line = points.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x},${p.y}`).join(' ');
-  const area = `${line} L${points[points.length - 1].x},${h - py} L${points[0].x},${h - py} Z`;
+  const tMin = new Date(sorted[0].checked_at).getTime();
+  const tMax = new Date(sorted[sorted.length - 1].checked_at).getTime();
+  const span = Math.max(tMax - tMin, 1);
+
+  const segments = sorted.map((c, i) => {
+    const t = new Date(c.checked_at).getTime();
+    const nextT = i < sorted.length - 1 ? new Date(sorted[i + 1].checked_at).getTime() : tMax;
+    const left = ((t - tMin) / span) * 100;
+    const width = Math.max(((nextT - t) / span) * 100, 0.5);
+    const color = c.status === 'up' ? 'var(--ok)' : c.status === 'degraded' ? 'var(--warn)' : c.status === 'down' ? 'var(--bad)' : 'var(--muted)';
+    return { left, width, color, check: c, idx: i };
+  });
+
+  const handleMove = (e: React.MouseEvent, idx: number) => {
+    if (!ref.current) return;
+    const rect = ref.current.getBoundingClientRect();
+    setHover({ idx, x: e.clientX - rect.left, y: e.clientY - rect.top });
+  };
+
+  const hCheck = hover != null ? sorted[hover.idx] : null;
 
   return (
-    <div style={{ position: 'relative' }}>
-      <svg width="100%" viewBox={`0 0 ${w} ${h}`} style={{ display: 'block', overflow: 'visible' }}>
-        <defs>
-          <linearGradient id="rt-grad" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="var(--accent)" stopOpacity={0.3} />
-            <stop offset="100%" stopColor="var(--accent)" stopOpacity={0.02} />
-          </linearGradient>
-        </defs>
-        {[0, 0.5, 1].map((f) => (
-          <g key={f}>
-            <line x1={px} y1={py + (h - py * 2) * (1 - f)} x2={w - px} y2={py + (h - py * 2) * (1 - f)} stroke="var(--border)" strokeWidth={0.5} strokeDasharray="3,3" />
-            <text x={px - 4} y={py + (h - py * 2) * (1 - f) + 3} fill="var(--muted)" fontSize={8} textAnchor="end">{Math.round(max * f)}</text>
-          </g>
-        ))}
-        <path d={area} fill="url(#rt-grad)" />
-        <path d={line} fill="none" stroke="var(--accent)" strokeWidth={1.5} strokeLinejoin="round" />
-        {points.map((p, i) => (
-          <circle key={i} cx={p.x} cy={p.y} r={hover === i ? 4 : 2}
-            fill={p.status === 'down' ? 'var(--bad)' : 'var(--accent)'} stroke="var(--surface)" strokeWidth={1.5}
-            style={{ cursor: 'pointer', transition: 'r .15s' }}
-            onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(null)}
-          />
-        ))}
-      </svg>
-      {hover != null && points[hover] && (
-        <div className="uptime-chart-tooltip" style={{ left: points[hover].x, top: points[hover].y - 32 }}>
-          <strong style={{ color: rtColor(points[hover].ms) }}>{points[hover].ms}ms</strong>
-          <small>{ago(points[hover].time)}</small>
+    <div ref={ref} className="uptime-timeline" style={{ position: 'relative', height, borderRadius: 6, overflow: 'hidden', background: 'var(--soft)' }}>
+      {segments.map((seg) => (
+        <div
+          key={seg.idx}
+          style={{
+            position: 'absolute', left: `${seg.left}%`, width: `${seg.width}%`, top: 0, bottom: 0,
+            background: seg.color, opacity: hover?.idx === seg.idx ? 1 : 0.7,
+            transition: 'opacity .12s',
+            cursor: 'pointer',
+          }}
+          onMouseEnter={(e) => handleMove(e, seg.idx)}
+          onMouseMove={(e) => handleMove(e, seg.idx)}
+          onMouseLeave={() => setHover(null)}
+        />
+      ))}
+      {/* time labels */}
+      <span className="uptime-timeline-label" style={{ left: 4 }}>
+        {new Date(tMin).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+      </span>
+      <span className="uptime-timeline-label" style={{ right: 4 }}>
+        {new Date(tMax).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+      </span>
+      {/* tooltip */}
+      {hCheck && hover && (
+        <div className="uptime-chart-tooltip" style={{ left: hover.x, top: -6, transform: 'translate(-50%, -100%)' }}>
+          <strong style={{ color: hCheck.status === 'up' ? 'var(--ok)' : hCheck.status === 'degraded' ? 'var(--warn)' : 'var(--bad)' }}>
+            {hCheck.status.toUpperCase()}{hCheck.response_time_ms != null && ` — ${hCheck.response_time_ms}ms`}
+          </strong>
+          <small>{new Date(hCheck.checked_at).toLocaleString()}</small>
+          {hCheck.error && <small style={{ color: 'var(--bad)' }}>{hCheck.error.slice(0, 60)}</small>}
         </div>
       )}
     </div>
   );
 }
 
-/* ---- Mini sparkline for card ---- */
-function MiniSparkline({ status, failures }: { status: string; failures: number }) {
-  const meta = STATUS_META[status] ?? STATUS_META.unknown;
-  const pts = 20;
-  const failPts = Math.min(failures, pts);
-  const w = 160, h = 24;
-  const vals = Array.from({ length: pts }, (_, i) => {
-    const isFail = i >= pts - failPts;
-    return isFail ? 20 + Math.random() * 60 : 70 + Math.random() * 30;
-  });
-  const max = 100;
-  const xStep = w / (pts - 1);
-  const points = vals.map((v, i) => ({ x: i * xStep, y: h - (v / max) * h }));
+/* ---- Response time chart with status coloring ---- */
+function ResponseChart({ checks }: { checks: Check[] }) {
+  const sorted = useMemo(() => [...checks].filter((c) => c.response_time_ms != null).sort((a, b) => new Date(a.checked_at).getTime() - new Date(b.checked_at).getTime()).slice(-60), [checks]);
+  const [hover, setHover] = useState<number | null>(null);
+
+  if (sorted.length < 2) return <div style={{ color: 'var(--muted)', fontSize: 12, padding: '12px 0' }}>Not enough data for chart</div>;
+
+  const w = 480, h = 140, px = 36, py = 16;
+  const max = Math.max(...sorted.map((c) => c.response_time_ms!), 1) * 1.1;
+  const plotW = w - px * 2;
+  const plotH = h - py * 2;
+  const xStep = plotW / (sorted.length - 1);
+  const y = (ms: number) => py + plotH * (1 - ms / max);
+
+  const points = sorted.map((c, i) => ({ x: px + i * xStep, y: y(c.response_time_ms!), ms: c.response_time_ms!, time: c.checked_at, status: c.status }));
   const line = points.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
-  const area = `${line} L${w},${h} L0,${h} Z`;
+  const area = `${line} L${points[points.length - 1].x.toFixed(1)},${h - py} L${points[0].x.toFixed(1)},${h - py} Z`;
+
+  const tMin = new Date(sorted[0].checked_at).getTime();
+  const tMax = new Date(sorted[sorted.length - 1].checked_at).getTime();
+  const timeLabels = [0, 0.25, 0.5, 0.75, 1].map((f) => ({
+    x: px + f * plotW,
+    label: new Date(tMin + f * (tMax - tMin)).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+  }));
 
   return (
-    <svg width="100%" viewBox={`0 0 ${w} ${h}`} style={{ display: 'block' }} aria-label={`${meta.label} — ${failures} failures`}>
-      <defs>
-        <linearGradient id={`spark-${status}`} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor={failures > 0 ? 'var(--bad)' : meta.color} stopOpacity={0.25} />
-          <stop offset="100%" stopColor={failures > 0 ? 'var(--bad)' : meta.color} stopOpacity={0.03} />
-        </linearGradient>
-      </defs>
-      <path d={area} fill={`url(#spark-${status})`} />
-      <path d={line} fill="none" stroke={failures > 0 ? 'var(--bad)' : meta.color} strokeWidth={1.5} strokeLinejoin="round" />
-    </svg>
+    <div style={{ position: 'relative' }}>
+      <svg width="100%" viewBox={`0 0 ${w} ${h}`} style={{ display: 'block', overflow: 'visible' }}>
+        <defs>
+          <linearGradient id="rt-grad2" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="var(--accent)" stopOpacity={0.25} />
+            <stop offset="100%" stopColor="var(--accent)" stopOpacity={0.02} />
+          </linearGradient>
+        </defs>
+        {/* horizontal grid lines */}
+        {[0, 0.25, 0.5, 0.75, 1].map((f) => (
+          <g key={f}>
+            <line x1={px} y1={py + plotH * (1 - f)} x2={w - px} y2={py + plotH * (1 - f)} stroke="var(--border)" strokeWidth={0.5} strokeDasharray="3,3" />
+            <text x={px - 6} y={py + plotH * (1 - f) + 3} fill="var(--muted)" fontSize={8} textAnchor="end" fontFamily="var(--font-mono)">{Math.round(max * f)}ms</text>
+          </g>
+        ))}
+        {/* time axis */}
+        {timeLabels.map((tl, i) => (
+          <text key={i} x={tl.x} y={h - 2} fill="var(--muted)" fontSize={8} textAnchor="middle" fontFamily="var(--font-mono)">{tl.label}</text>
+        ))}
+        {/* down check zones — red background bands */}
+        {sorted.map((c, i) => c.status === 'down' ? (
+          <rect key={`d${i}`} x={px + i * xStep - xStep / 2} y={py} width={xStep} height={plotH} fill="var(--bad)" opacity={0.08} rx={2} />
+        ) : null)}
+        {/* area + line */}
+        <path d={area} fill="url(#rt-grad2)" />
+        <path d={line} fill="none" stroke="var(--accent)" strokeWidth={1.5} strokeLinejoin="round" />
+        {/* hover vertical line */}
+        {hover != null && points[hover] && (
+          <line x1={points[hover].x} y1={py} x2={points[hover].x} y2={h - py} stroke="var(--muted)" strokeWidth={0.5} strokeDasharray="3,3" />
+        )}
+        {/* data points */}
+        {points.map((p, i) => (
+          <circle key={i} cx={p.x} cy={p.y} r={hover === i ? 5 : p.status === 'down' ? 3 : 2}
+            fill={p.status === 'down' ? 'var(--bad)' : p.status === 'degraded' ? 'var(--warn)' : 'var(--accent)'}
+            stroke="var(--surface)" strokeWidth={hover === i ? 2 : 1}
+            style={{ cursor: 'pointer', transition: 'r .12s' }}
+            onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(null)}
+          />
+        ))}
+      </svg>
+      {hover != null && points[hover] && (
+        <div className="uptime-chart-tooltip" style={{ left: `${(points[hover].x / w) * 100}%`, top: `${(points[hover].y / h) * 100 - 8}%` }}>
+          <strong style={{ color: rtColor(points[hover].ms) }}>{points[hover].ms}ms</strong>
+          <span style={{ fontSize: 10, fontWeight: 600, color: points[hover].status === 'up' ? 'var(--ok)' : points[hover].status === 'degraded' ? 'var(--warn)' : 'var(--bad)' }}>
+            {points[hover].status.toUpperCase()}
+          </span>
+          <small>{new Date(points[hover].time).toLocaleString()}</small>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ---- Incidents list from checks ---- */
+function IncidentList({ checks }: { checks: Check[] }) {
+  const incidents = useMemo(() => {
+    const sorted = [...checks].sort((a, b) => new Date(b.checked_at).getTime() - new Date(a.checked_at).getTime());
+    const result: { start: string; end: string | null; count: number; error: string | null }[] = [];
+    let current: typeof result[0] | null = null;
+
+    for (const c of sorted) {
+      if (c.status === 'down') {
+        if (current) {
+          current.start = c.checked_at;
+          current.count++;
+          if (!current.error && c.error) current.error = c.error;
+        } else {
+          current = { start: c.checked_at, end: c.checked_at, count: 1, error: c.error };
+        }
+      } else {
+        if (current) {
+          result.push(current);
+          current = null;
+        }
+      }
+    }
+    if (current) result.push(current);
+    return result;
+  }, [checks]);
+
+  if (incidents.length === 0) return <div style={{ color: 'var(--muted)', fontSize: 12, padding: '8px 0' }}>No incidents in the last 24h</div>;
+
+  return (
+    <div className="uptime-incidents">
+      {incidents.map((inc, i) => {
+        const dur = inc.end ? Math.round((new Date(inc.end).getTime() - new Date(inc.start).getTime()) / 60000) : 0;
+        return (
+          <div key={i} className="uptime-incident-row">
+            <div className="uptime-incident-dot" />
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                <strong style={{ fontSize: 12 }}>Downtime</strong>
+                <span className="uptime-incident-badge">{inc.count} failed check{inc.count > 1 ? 's' : ''}</span>
+                {dur > 0 && <span className="uptime-incident-badge" style={{ background: 'var(--bad-bg)', color: 'var(--bad)' }}>{dur}m duration</span>}
+              </div>
+              <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 2 }}>
+                {new Date(inc.start).toLocaleString()} → {inc.end ? new Date(inc.end).toLocaleTimeString() : 'ongoing'}
+              </div>
+              {inc.error && <div style={{ fontSize: 11, color: 'var(--bad)', marginTop: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{inc.error}</div>}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/* ---- Mini status bar for cards (uses monitor data to simulate) ---- */
+function MiniStatusBar({ status, failures }: { status: string; failures: number }) {
+  const meta = STATUS_META[status] ?? STATUS_META.unknown;
+  const segments = 30;
+  const failSegs = Math.min(failures, segments);
+
+  return (
+    <div className="uptime-mini-bar">
+      {Array.from({ length: segments }, (_, i) => {
+        const isFail = i >= segments - failSegs;
+        return (
+          <div
+            key={i}
+            className="uptime-mini-seg"
+            style={{ background: isFail ? 'var(--bad)' : meta.color, opacity: isFail ? 0.9 : 0.5 }}
+          />
+        );
+      })}
+    </div>
   );
 }
 
@@ -214,12 +367,26 @@ export default function Uptime() {
                   </div>
                   <UptimeRing pct={pct} color={meta.color} size={52} />
                 </div>
-                <MiniSparkline status={m.status} failures={m.consecutive_failures} />
+
+                {/* Status duration — the key missing info */}
+                <div className="uptime-status-duration">
+                  <Clock size={11} />
+                  <span>
+                    {m.status === 'up' ? 'Up for ' : m.status === 'down' ? 'Down for ' : m.status === 'degraded' ? 'Degraded for ' : 'Unknown for '}
+                    <strong>{durationSince(m.last_status_change)}</strong>
+                  </span>
+                  {m.last_checked_at && (
+                    <span style={{ marginLeft: 'auto', opacity: 0.6 }}>checked {ago(m.last_checked_at)}</span>
+                  )}
+                </div>
+
+                <MiniStatusBar status={m.status} failures={m.consecutive_failures} />
+
                 <div className="uptime-card-stats">
                   <div><small>Interval</small><strong>{m.interval_seconds}s</strong></div>
-                  <div><small>Last check</small><strong>{m.last_checked_at ? ago(m.last_checked_at) : '—'}</strong></div>
-                  <div><small>Failures</small><strong style={{ color: m.consecutive_failures ? 'var(--bad)' : 'var(--ok)' }}>{m.consecutive_failures}</strong></div>
-                  <div><small>Threshold</small><strong>{m.fail_threshold}</strong></div>
+                  <div><small>Failures</small><strong style={{ color: m.consecutive_failures ? 'var(--bad)' : 'var(--ok)' }}>{m.consecutive_failures}/{m.fail_threshold}</strong></div>
+                  <div><small>Timeout</small><strong>{m.timeout_seconds}s</strong></div>
+                  <div><small>Expected</small><strong>{m.expected_status}</strong></div>
                 </div>
                 {m.tags.length > 0 && (
                   <div className="uptime-card-tags">
@@ -238,7 +405,7 @@ export default function Uptime() {
       ) : (
         <div className="table-wrap">
           <table>
-            <thead><tr><th>Status</th><th>Name</th><th>URL</th><th>Method</th><th>Interval</th><th>Last check</th><th>Failures</th><th>Tags</th></tr></thead>
+            <thead><tr><th>Status</th><th>Name</th><th>URL</th><th>Since</th><th>Failures</th><th>Last check</th><th>Tags</th></tr></thead>
             <tbody>{rows.map((m) => {
               const meta = STATUS_META[m.status] ?? STATUS_META.unknown;
               return (
@@ -246,10 +413,9 @@ export default function Uptime() {
                   <td><span className="row" style={{ gap: 6, alignItems: 'center' }}><meta.icon size={14} style={{ color: meta.color }} />{meta.label}</span></td>
                   <td style={{ fontWeight: 600 }}>{m.name}</td>
                   <td style={{ maxWidth: 260, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontFamily: 'var(--font-mono)', fontSize: 12 }}>{m.url}</td>
-                  <td>{m.method}</td>
-                  <td>{m.interval_seconds}s</td>
+                  <td style={{ fontSize: 12 }}>{durationSince(m.last_status_change)}</td>
+                  <td style={{ color: m.consecutive_failures ? 'var(--bad)' : 'var(--ok)' }}>{m.consecutive_failures}/{m.fail_threshold}</td>
                   <td>{m.last_checked_at ? ago(m.last_checked_at) : '—'}</td>
-                  <td style={{ color: m.consecutive_failures ? 'var(--bad)' : 'var(--ok)' }}>{m.consecutive_failures}</td>
                   <td>{m.tags.length ? m.tags.join(', ') : '—'}</td>
                 </tr>
               );
@@ -321,16 +487,22 @@ function MonitorDrawer({ monitor: m, onClose }: { monitor: Monitor; onClose: () 
 
   const set = <K extends keyof EditState>(k: K, v: EditState[K]) => setForm((f) => ({ ...f, [k]: v }));
 
+  const checks = detailQ.data?.checks ?? [];
+  const upChecks = checks.filter((c) => c.status === 'up').length;
+  const downChecks = checks.filter((c) => c.status === 'down').length;
+  const avgRt = checks.filter((c) => c.response_time_ms != null).reduce((s, c) => s + c.response_time_ms!, 0) / (checks.filter((c) => c.response_time_ms != null).length || 1);
+
   return (
     <Drawer title={editing ? 'Edit Monitor' : m.name} onClose={onClose}>
       {/* Header */}
-      <div style={{ display: 'flex', gap: 12, alignItems: 'center', marginBottom: 20 }}>
+      <div style={{ display: 'flex', gap: 12, alignItems: 'center', marginBottom: 16 }}>
         <UptimeRing pct={pct} color={meta.color} size={72} />
         <div style={{ flex: 1 }}>
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 6 }}>
             <span className="uptime-card-status" style={{ background: meta.bg, color: meta.color }}>
               <span className="uptime-status-dot" />{meta.label}
             </span>
+            <span style={{ fontSize: 11, color: 'var(--muted)' }}>for {durationSince(m.last_status_change)}</span>
             {!editing && (
               <button className="btn small" onClick={startEdit} style={{ marginLeft: 'auto' }}>
                 <Edit3 size={13} /> Edit
@@ -342,6 +514,28 @@ function MonitorDrawer({ monitor: m, onClose }: { monitor: Monitor; onClose: () 
           </a>
         </div>
       </div>
+
+      {/* 24h stats strip */}
+      {checks.length > 0 && (
+        <div className="uptime-drawer-stats" style={{ marginBottom: 16 }}>
+          <div className="uptime-stat-block">
+            <small>24h checks</small>
+            <strong style={{ fontSize: 20 }}>{checks.length}</strong>
+          </div>
+          <div className="uptime-stat-block">
+            <small>Successful</small>
+            <strong style={{ fontSize: 20, color: 'var(--ok)' }}>{upChecks}</strong>
+          </div>
+          <div className="uptime-stat-block">
+            <small>Failed</small>
+            <strong style={{ fontSize: 20, color: downChecks > 0 ? 'var(--bad)' : 'var(--ok)' }}>{downChecks}</strong>
+          </div>
+          <div className="uptime-stat-block">
+            <small>Avg response</small>
+            <strong style={{ fontSize: 16, color: rtColor(Math.round(avgRt)) }}>{Math.round(avgRt)}ms</strong>
+          </div>
+        </div>
+      )}
 
       {/* Edit form or read-only details */}
       {editing ? (
@@ -390,31 +584,36 @@ function MonitorDrawer({ monitor: m, onClose }: { monitor: Monitor; onClose: () 
         </dl>
       )}
 
-      {/* Response time chart */}
-      <h3 style={{ marginTop: 20, marginBottom: 12 }}>Response Time (24h)</h3>
-      {detailQ.isLoading ? <Loading /> : detailQ.data?.checks ? (
-        <ResponseChart checks={detailQ.data.checks} />
+      {/* Status Timeline */}
+      <h3 style={{ marginTop: 20, marginBottom: 8, display: 'flex', alignItems: 'center', gap: 6 }}>
+        <ArrowUpRight size={14} />Status Timeline (24h)
+      </h3>
+      {detailQ.isLoading ? <Loading /> : checks.length > 0 ? (
+        <StatusTimeline checks={checks} height={36} />
       ) : (
         <div style={{ color: 'var(--muted)', fontSize: 12 }}>No check data available</div>
       )}
 
-      {/* Health stats */}
-      <div className="uptime-drawer-stats" style={{ marginTop: 14 }}>
-        <div className="uptime-stat-block">
-          <small>Failures</small>
-          <strong style={{ fontSize: 22, color: m.consecutive_failures ? 'var(--bad)' : 'var(--ok)' }}>{m.consecutive_failures}</strong>
-        </div>
-        <div className="uptime-stat-block">
-          <small>Last checked</small>
-          <strong style={{ fontSize: 14 }}>{m.last_checked_at ? ago(m.last_checked_at) : 'Never'}</strong>
-        </div>
-        <div className="uptime-stat-block">
-          <small>Status changed</small>
-          <strong style={{ fontSize: 14 }}>{m.last_status_change ? ago(m.last_status_change) : 'Never'}</strong>
-        </div>
-      </div>
+      {/* Response time chart */}
+      <h3 style={{ marginTop: 20, marginBottom: 8, display: 'flex', alignItems: 'center', gap: 6 }}>
+        <Clock size={14} />Response Time (24h)
+      </h3>
+      {detailQ.isLoading ? <Loading /> : checks.length > 0 ? (
+        <ResponseChart checks={checks} />
+      ) : (
+        <div style={{ color: 'var(--muted)', fontSize: 12 }}>No check data available</div>
+      )}
 
+      {/* Incidents */}
+      <h3 style={{ marginTop: 20, marginBottom: 8, display: 'flex', alignItems: 'center', gap: 6 }}>
+        <AlertTriangle size={14} />Incidents (24h)
+      </h3>
+      {detailQ.isLoading ? <Loading /> : <IncidentList checks={checks} />}
+
+      {/* Meta info */}
       <dl className="kv" style={{ marginTop: 16 }}>
+        <dt>Last checked</dt><dd>{m.last_checked_at ? new Date(m.last_checked_at).toLocaleString() : 'Never'}</dd>
+        <dt>Status since</dt><dd>{m.last_status_change ? new Date(m.last_status_change).toLocaleString() : 'Never'}</dd>
         <dt>Created</dt><dd>{ago(m.created_at)}</dd>
         <dt>Updated</dt><dd>{ago(m.updated_at)}</dd>
         {m.created_by && <><dt>Created by</dt><dd>{m.created_by}</dd></>}
