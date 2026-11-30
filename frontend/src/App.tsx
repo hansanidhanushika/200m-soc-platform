@@ -34,6 +34,7 @@ const SimulationPage = lazy(() => import('./pages/Simulation'));
 const TriageQueue = lazy(() => import('./pages/TriageQueue'));
 const Notebooks = lazy(() => import('./pages/Notebooks'));
 const IntegrationHealth = lazy(() => import('./pages/IntegrationHealth'));
+const Uptime = lazy(() => import('./pages/Uptime'));
 const ThreatIntelSharing = lazy(() => import('./pages/ThreatIntelSharing'));
 const ShiftHandoff = lazy(() => import('./pages/ShiftHandoff'));
 const WarRoom = lazy(() => import('./pages/WarRoom'));
@@ -100,6 +101,7 @@ export default function App() {
           <Route path="triage" element={<Need cap="alerts.triage"><TriageQueue /></Need>} />
           <Route path="notebooks" element={<Need cap="notebooks.read"><Notebooks /></Need>} />
           <Route path="integration-health" element={<Need cap="integrations.read"><IntegrationHealth /></Need>} />
+          <Route path="uptime" element={<Need cap="uptime.read"><Uptime /></Need>} />
           <Route path="threat-intel-sharing" element={<Need cap="threat_intel.read"><ThreatIntelSharing /></Need>} />
           <Route path="handoff" element={<Need cap="handoff.read"><ShiftHandoff /></Need>} />
           <Route path="warroom" element={<Need cap="warroom.read"><WarRoom /></Need>} />

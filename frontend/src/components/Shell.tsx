@@ -31,6 +31,7 @@ const NAV: { group: string; items: Item[] }[] = [
     { to: '/app/triage', label: 'Triage Queue', icon: Flame, cap: 'alerts.triage' },
     { to: '/app/cases', label: 'Cases', icon: Layers, cap: 'cases.read' },
     { to: '/app/approvals', label: 'Approvals', icon: CheckCircle2, cap: 'response.approve' },
+    { to: '/app/uptime', label: 'Uptime Monitoring', icon: Activity, cap: 'uptime.read' },
   ] },
   { group: 'INVESTIGATE', items: [
     { to: '/app/correlation', label: 'Correlation', icon: GitMerge, cap: 'incidents.read' },
