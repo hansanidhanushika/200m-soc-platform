@@ -3,7 +3,7 @@ import { AlertTriangle, ArrowUpRight, CheckCircle2, Clock, Edit3, ExternalLink, 
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { Drawer, Empty, ErrorBox, Loading, PageHead, SearchBox } from '../components/ui';
 import { get, patch as apiPatch, post } from '../lib/api';
-import { ago } from '../lib/format';
+import { ago, SEVERITIES } from '../lib/format';
 import { REFRESH_MS } from '../lib/refresh';
 
 type Monitor = {
@@ -47,6 +47,18 @@ function getSeverity(m: Monitor): Severity {
   if (m.status === 'down') return 'high';
   if (m.status === 'degraded') return 'medium';
   return 'low';
+}
+
+function MonitorTags({ tags }: { tags: string[] }) {
+  return (
+    <div className="uptime-card-tags">
+      {tags.map((tag, index) => {
+        const name = tag.trim().toLowerCase().replace(/^severity:\s*/, '');
+        const severity = SEVERITIES.find((value) => value === name);
+        return <span key={`${tag}-${index}`} className={severity ? `badge sev-${severity}` : 'uptime-tag'}>{tag}</span>;
+      })}
+    </div>
+  );
 }
 
 function uptimePercent(m: Monitor): number {
@@ -412,11 +424,7 @@ export default function Uptime() {
                   <div><small>Timeout</small><strong>{m.timeout_seconds}s</strong></div>
                   <div><small>Expected</small><strong>{m.expected_status}</strong></div>
                 </div>
-                {m.tags.length > 0 && (
-                  <div className="uptime-card-tags">
-                    {m.tags.map((t) => <span key={t} className="uptime-tag">{t}</span>)}
-                  </div>
-                )}
+                {m.tags.length > 0 && <MonitorTags tags={m.tags} />}
                 {m.consecutive_failures >= m.fail_threshold && (
                   <div className="uptime-card-cert-warn">
                     <AlertTriangle size={13} /> Failure threshold reached — alerting active
@@ -443,7 +451,7 @@ export default function Uptime() {
                   <td style={{ fontSize: 12 }}>{durationSince(m.last_status_change)}</td>
                   <td style={{ color: m.consecutive_failures ? 'var(--bad)' : 'var(--ok)' }}>{m.consecutive_failures}/{m.fail_threshold}</td>
                   <td>{m.last_checked_at ? ago(m.last_checked_at) : '—'}</td>
-                  <td>{m.tags.length ? m.tags.join(', ') : '—'}</td>
+                  <td>{m.tags.length ? <MonitorTags tags={m.tags} /> : '—'}</td>
                 </tr>
               );
             })}</tbody>
@@ -609,7 +617,7 @@ function MonitorDrawer({ monitor: m, onClose }: { monitor: Monitor; onClose: () 
           <dt>Timeout</dt><dd>{m.timeout_seconds}s</dd>
           <dt>Fail threshold</dt><dd>{m.fail_threshold}</dd>
           <dt>Enabled</dt><dd>{m.enabled ? 'Yes' : 'No'}</dd>
-          {m.tags.length > 0 && <><dt>Tags</dt><dd><div className="uptime-card-tags">{m.tags.map((t) => <span key={t} className="uptime-tag">{t}</span>)}</div></dd></>}
+          {m.tags.length > 0 && <><dt>Tags</dt><dd><MonitorTags tags={m.tags} /></dd></>}
           {m.notify_channels.length > 0 && <><dt>Notify</dt><dd>{m.notify_channels.join(', ')}</dd></>}
         </dl>
       )}
