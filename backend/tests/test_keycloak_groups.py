@@ -304,12 +304,13 @@ def test_permissions_are_mirrored_as_client_roles_on_each_group(kcg):
 def test_mirror_follows_changes_to_the_soc_permission_matrix(kcg):
     ids, _ = kc.ensure_groups(_client(kcg))
     kc.sync_acl(_client(kcg), ids)
-    base = set(role_capabilities("viewer"))
-    set_role_overrides({"viewer": sorted(base - {"alerts.read"}) + ["cases.close"]})
+    # Overrides add to hierarchy; grant viewer a cap it doesn't normally have
+    base = sorted(role_capabilities("viewer"))
+    set_role_overrides({"viewer": base + ["cases.close"]})
     out = kc.sync_acl(_client(kcg), ids)
-    assert out["mappings_added"] >= 1 and out["mappings_removed"] >= 1
+    assert out["mappings_added"] >= 1
     viewer = kcg.groups[ids["viewer"]]["client_roles"]
-    assert "alerts.read" not in viewer and "cases.close" in viewer
+    assert "cases.close" in viewer and "alerts.read" in viewer
 
 
 def test_mirror_reports_missing_service_account_permission(kcg):
@@ -445,12 +446,12 @@ def test_sync_fails_clearly_rather_than_misreading_roles_when_groups_cannot_be_r
 
 def test_saving_the_permission_matrix_updates_keycloak(superadmin, kcg):
     matrix = {r: sorted(role_capabilities(r)) for r in ("viewer", "l1", "l2", "admin")}
-    matrix["viewer"] = [c for c in matrix["viewer"] if c != "alerts.read"]
+    # Add a cap viewer doesn't normally have; overrides add, they don't replace
+    matrix["viewer"] = sorted(set(matrix["viewer"]) | {"cases.close"})
     r = superadmin.put("/api/admin/permissions", {"matrix": matrix})
     assert r.status_code == 200 and r.json()["keycloak_acl"] == "synced (roles)", r.text
-    assert "alerts.read" not in kcg.groups[kcg.gid("SOC Viewers")]["client_roles"]
+    assert "cases.close" in kcg.groups[kcg.gid("SOC Viewers")]["client_roles"]
     kcg.deny_groups = True
-    matrix["viewer"].append("alerts.read")
     r = superadmin.put("/api/admin/permissions", {"matrix": matrix})
     assert r.status_code == 200 and r.json()["keycloak_acl"].startswith("not synced")  # saving the matrix never fails because of Keycloak
 
