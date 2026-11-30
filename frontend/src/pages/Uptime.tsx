@@ -53,7 +53,7 @@ function UptimeRing({ pct, color, size = 56 }: { pct: number; color: string; siz
           style={{ transition: 'stroke-dashoffset .6s var(--ease)' }} />
       </svg>
       <div className="uptime-ring-label">
-        <strong style={{ color }}>{pct}%</strong>
+        <strong style={{ color, fontSize: size * 0.22 }}>{pct}%</strong>
       </div>
     </div>
   );
