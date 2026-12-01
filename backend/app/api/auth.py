@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from .. import audit, oidc
 from ..config import get_settings
 from ..db import get_db
-from ..deps import Principal, client_ip, get_principal
+from ..deps import Principal, client_ip, get_principal, primary_superadmin_configured
 from ..models import OidcState, SessionRecord, User, utcnow
 from ..ratelimit import limiter
 from ..security import verify_password, verify_totp
@@ -65,6 +65,7 @@ def me_payload(p: Principal) -> dict:
     return {
         "id": u.id, "email": u.email, "name": u.name, "role": u.role, "capabilities": caps,
         "is_primary_superadmin": p.is_primary_superadmin,
+        "primary_superadmin_configured": primary_superadmin_configured(),
         "all_clients": u.all_clients, "client_ids": None if p.client_ids is None else sorted(p.client_ids),
         "csrf_token": p.session.csrf_token if p.session else None,
         "step_up_until": p.session.step_up_until.isoformat() if p.session and p.session.step_up_until else None,
