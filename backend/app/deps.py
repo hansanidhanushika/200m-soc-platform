@@ -21,7 +21,7 @@ UNSAFE = {"POST", "PUT", "PATCH", "DELETE"}
 
 def is_primary_superadmin_account(user: User) -> bool:
     subject = get_settings().primary_superadmin_subject.strip()
-    return bool(subject and user.subject == subject)
+    return bool(subject and constant_eq(user.subject, subject))
 
 
 def primary_superadmin_configured() -> bool:

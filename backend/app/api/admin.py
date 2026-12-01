@@ -31,14 +31,14 @@ router = APIRouter(prefix="/api", tags=["admin"])
 
 
 # ------------------------------------------------------------------------ users
-def user_out(db: Session, u: User) -> dict[str, Any]:
+def user_out(db: Session, u: User, *, viewer_is_superadmin: bool = False) -> dict[str, Any]:
     cids = list(db.execute(select(ClientMembership.client_id).where(ClientMembership.user_id == u.id)).scalars())
-    return {"id": u.id, "email": u.email, "name": u.name, "role": u.role, "is_primary_superadmin": is_primary_superadmin_account(u), "grants": u.grants, "denied": u.denied, "all_clients": u.all_clients, "client_ids": cids, "active": u.active, "identity_status": "local" if u.subject.startswith("dev:") else "pending" if u.subject.startswith("pending:") else "linked", "last_login_at": iso(u.last_login_at)}
+    return {"id": u.id, "email": u.email, "name": u.name, "role": u.role, "is_primary_superadmin": is_primary_superadmin_account(u) if viewer_is_superadmin else None, "grants": u.grants, "denied": u.denied, "all_clients": u.all_clients, "client_ids": cids, "active": u.active, "identity_status": "local" if u.subject.startswith("dev:") else "pending" if u.subject.startswith("pending:") else "linked", "last_login_at": iso(u.last_login_at)}
 
 
 @router.get("/admin/users")
 def list_users(p: Principal = Depends(require("admin.users")), db: Session = Depends(get_db)) -> list[dict[str, Any]]:
-    return [user_out(db, u) for u in db.execute(select(User).where(User.subject != "system:automation", User.subject.not_like(f"{user_admin.TOMBSTONE_PREFIX}%")).order_by(User.email)).scalars()]
+    return [user_out(db, u, viewer_is_superadmin=p.is_superadmin) for u in db.execute(select(User).where(User.subject != "system:automation", User.subject.not_like(f"{user_admin.TOMBSTONE_PREFIX}%")).order_by(User.email)).scalars()]
 
 
 @router.get("/users/assignable")
@@ -101,7 +101,7 @@ def create_user(body: UserIn, p: Principal = Depends(require_admin_step_up("user
             raise HTTPException(400, "unknown client")
         db.add(ClientMembership(user_id=u.id, client_id=cid))
     audit.record(db, "user.create", actor=p.label, actor_id=p.user.id, resource_type="user", resource_id=u.id, ip=p.ip, meta={"email": email, "role": u.role})
-    return {**user_out(db, u), **out}
+    return {**user_out(db, u, viewer_is_superadmin=p.is_superadmin), **out}
 
 
 def _protect_superadmin_target(p: Principal, user: User) -> None:
@@ -161,7 +161,7 @@ def provision_existing_user(uid: str, body: PasswordIn, p: Principal = Depends(r
     u.password_hash, u.totp_secret = None, None
     revoke_all(db, u.id)
     audit.record(db, "user.keycloak_provision", actor=p.label, actor_id=p.user.id, resource_type="user", resource_id=u.id, ip=p.ip)
-    return user_out(db, u)
+    return user_out(db, u, viewer_is_superadmin=p.is_superadmin)
 
 
 class UserPatch(BaseModel):
@@ -266,7 +266,7 @@ def patch_user(uid: str, body: UserPatch, p: Principal = Depends(require_admin_s
     if any(k in meta for k in ("grants", "denied", "client_ids", "all_clients")):
         revoke_all(db, u.id)
     audit.record(db, "user.update", actor=p.label, actor_id=p.user.id, resource_type="user", resource_id=u.id, ip=p.ip, meta=meta)
-    return user_out(db, u)
+    return user_out(db, u, viewer_is_superadmin=p.is_superadmin)
 
 
 @router.delete("/admin/users/{uid}")
@@ -544,7 +544,7 @@ def put_retention(body: RetentionIn, p: Principal = Depends(require_admin_step_u
         raise HTTPException(400, f"minimum retention for {body.dataset} is {MIN_DAYS[body.dataset]} days")
     cur = db.execute(select(RetentionPolicy).where(RetentionPolicy.dataset == body.dataset)).scalar_one_or_none()
     needs_approval = cur is None or body.days < cur.days or (cur.legal_hold and not body.legal_hold)
-    if needs_approval and not p.is_superadmin:
+    if needs_approval and not (p.is_superadmin and (not primary_superadmin_configured() or p.is_primary_superadmin)):
         cr = create_change(db, "retention.update", body.model_dump(), p.user, f"Retention {body.dataset} -> {body.days}d")
         audit.record(db, "retention.requested", actor=p.label, actor_id=p.user.id, ip=p.ip, meta=body.model_dump())
         return {"pending_approval": cr.id}
@@ -623,6 +623,8 @@ class PermissionsIn(BaseModel):
 def set_permissions(body: PermissionsIn, p: Principal = Depends(require_admin_step_up("users.provision")), db: Session = Depends(get_db)) -> dict[str, str]:
     if not p.is_superadmin:
         raise HTTPException(403, "only the super admin can change global role defaults")
+    if primary_superadmin_configured() and not p.is_primary_superadmin:
+        raise HTTPException(403, "only the primary super admin can change global role defaults")
     all_caps = set(CAPABILITIES.keys())
     for role, caps in body.matrix.items():
         if role not in ROLES:
