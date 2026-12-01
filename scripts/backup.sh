@@ -2,8 +2,24 @@
 # Full SOC platform backup: databases, secrets, config, and reports.
 # Usage: sh scripts/backup.sh [backup_dir]
 # Default backup dir: ./backups/<timestamp>
+#
+# Remote backup: set BACKUP_REMOTE_HOST, BACKUP_REMOTE_USER, BACKUP_REMOTE_DIR,
+# and optionally BACKUP_REMOTE_PORT in .env or environment to SCP the archive
+# to a remote server after each backup.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+
+# Load remote backup settings from .env if present
+if [ -f .env ]; then
+  BACKUP_REMOTE_HOST="${BACKUP_REMOTE_HOST:-$(grep -s '^BACKUP_REMOTE_HOST=' .env | cut -d= -f2)}"
+  BACKUP_REMOTE_USER="${BACKUP_REMOTE_USER:-$(grep -s '^BACKUP_REMOTE_USER=' .env | cut -d= -f2)}"
+  BACKUP_REMOTE_DIR="${BACKUP_REMOTE_DIR:-$(grep -s '^BACKUP_REMOTE_DIR=' .env | cut -d= -f2)}"
+  BACKUP_REMOTE_PORT="${BACKUP_REMOTE_PORT:-$(grep -s '^BACKUP_REMOTE_PORT=' .env | cut -d= -f2)}"
+fi
+BACKUP_REMOTE_HOST="${BACKUP_REMOTE_HOST:-}"
+BACKUP_REMOTE_USER="${BACKUP_REMOTE_USER:-root}"
+BACKUP_REMOTE_DIR="${BACKUP_REMOTE_DIR:-/root/soc-backups}"
+BACKUP_REMOTE_PORT="${BACKUP_REMOTE_PORT:-22}"
 
 TS="$(date +%Y%m%d%H%M%S)"
 BACKUP_DIR="${1:-./backups/$TS}"
@@ -67,4 +83,18 @@ rm -rf "$BACKUP_DIR"
 SIZE="$(du -h "$ARCHIVE" | cut -f1)"
 echo
 echo "=== Backup complete: $ARCHIVE ($SIZE) ==="
+
+# --- Remote copy ---
+if [ -n "$BACKUP_REMOTE_HOST" ]; then
+  echo "Sending to $BACKUP_REMOTE_USER@$BACKUP_REMOTE_HOST:$BACKUP_REMOTE_DIR ..."
+  ssh -p "$BACKUP_REMOTE_PORT" -o ConnectTimeout=10 -o StrictHostKeyChecking=accept-new \
+    "$BACKUP_REMOTE_USER@$BACKUP_REMOTE_HOST" "mkdir -p '$BACKUP_REMOTE_DIR'"
+  scp -P "$BACKUP_REMOTE_PORT" -o ConnectTimeout=10 \
+    "$ARCHIVE" "$BACKUP_REMOTE_USER@$BACKUP_REMOTE_HOST:$BACKUP_REMOTE_DIR/"
+  echo "  -> remote copy done"
+  # Clean old remote backups (keep same retention as local)
+  ssh -p "$BACKUP_REMOTE_PORT" "$BACKUP_REMOTE_USER@$BACKUP_REMOTE_HOST" \
+    "find '$BACKUP_REMOTE_DIR' -name 'soc-backup-*.tar.gz' -mtime +${BACKUP_KEEP_DAYS:-7} -delete" 2>/dev/null || true
+fi
+
 echo "To restore: sh scripts/restore.sh $ARCHIVE"
