@@ -6,6 +6,12 @@ set -euo pipefail
 exec 9>.deploy.lock
 flock -w 300 9
 
+# Pre-deploy backup (non-fatal: a failed backup must not block the deploy)
+if [ -f scripts/backup.sh ]; then
+  echo "--- Pre-deploy backup ---"
+  bash scripts/backup.sh "backups/pre-deploy-$(date +%Y%m%d%H%M%S)" || echo "WARNING: pre-deploy backup failed, continuing deploy"
+fi
+
 docker compose pull backend web
 log=$(mktemp)
 trap 'rm -f "$log"' EXIT
