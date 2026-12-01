@@ -15,7 +15,7 @@ from .. import audit
 from .. import keycloak_admin as kc
 from ..config import get_settings
 from ..db import get_db
-from ..deps import Principal, is_primary_superadmin_account, require, require_admin_step_up
+from ..deps import Principal, is_primary_superadmin_account, primary_superadmin_configured, require, require_admin_step_up
 from ..models import ApiToken, AuditEvent, BackupJob, Client, ClientMembership, RetentionPolicy, SessionRecord, SlaPolicy, User, utcnow
 from ..policy import CAPABILITIES, ROLES, SEVERITIES, role_capabilities, set_role_overrides
 from ..security import hash_password, new_token, new_totp_secret, password_policy_ok, sha256_hex
@@ -105,7 +105,11 @@ def create_user(body: UserIn, p: Principal = Depends(require_admin_step_up("user
 
 
 def _protect_superadmin_target(p: Principal, user: User) -> None:
-    if is_primary_superadmin_account(user) or (user.role == "superadmin" and not p.is_primary_superadmin):
+    if is_primary_superadmin_account(user):
+        raise HTTPException(403, "this super admin account is protected")
+    if user.role == "superadmin" and not p.is_superadmin:
+        raise HTTPException(403, "this super admin account is protected")
+    if user.role == "superadmin" and primary_superadmin_configured() and not p.is_primary_superadmin:
         raise HTTPException(403, "this super admin account is protected")
 
 

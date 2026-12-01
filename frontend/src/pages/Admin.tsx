@@ -43,8 +43,9 @@ function Users() {
   const sessions = useQuery({ queryKey: ['sessions'], queryFn: () => get<any[]>('/api/admin/sessions') });
   type SyncLast = { at: string; source: string; ok: boolean; error: string; disabled_accounts: string[] } | null;
   const syncStatus = useQuery({ queryKey: ['keycloak-sync'], queryFn: () => get<{ enabled: boolean; interval_minutes: number; last: SyncLast }>('/api/admin/users/sync'), enabled: authConfig.data?.auth_mode === 'oidc' && provisioning, refetchInterval: REFRESH_MS });
+  const primaryConfigured = (users.data ?? []).some((u: any) => u.is_primary_superadmin);
   const canManage = (user: { id: string; role: string; is_primary_superadmin?: boolean }) =>
-    user.id !== me?.id && !user.is_primary_superadmin && (user.role !== 'superadmin' || me?.is_primary_superadmin === true);
+    user.id !== me?.id && !user.is_primary_superadmin && (user.role !== 'superadmin' || (me?.role === 'superadmin' && !primaryConfigured) || me?.is_primary_superadmin === true);
   const [add, setAdd] = useState(false);
   const [edit, setEdit] = useState<any>(null);
   const [passwordUser, setPasswordUser] = useState<any>(null);

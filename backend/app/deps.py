@@ -24,6 +24,10 @@ def is_primary_superadmin_account(user: User) -> bool:
     return bool(subject and user.subject == subject)
 
 
+def primary_superadmin_configured() -> bool:
+    return bool(get_settings().primary_superadmin_subject.strip())
+
+
 @dataclass
 class Principal:
     user: User

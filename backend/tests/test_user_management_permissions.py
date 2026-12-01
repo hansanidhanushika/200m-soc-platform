@@ -77,6 +77,14 @@ def test_only_configured_primary_can_manage_other_superadmins(make_session, monk
     assert peer.get('/api/auth/me').status_code == 401
 
 
+def test_superadmins_can_manage_each_other_when_no_primary_configured(make_session):
+    sa1 = make_session('sa1@t.local', 'superadmin')
+    sa2 = make_session('sa2@t.local', 'superadmin')
+    sa2_id = sa2.get('/api/auth/me').json()['id']
+    assert sa1.patch(f'/api/admin/users/{sa2_id}', {'name': 'Renamed'}).status_code == 200
+    assert sa1.patch(f'/api/admin/users/{sa2_id}', {'name': 'Renamed'}).json()['name'] == 'Renamed'
+
+
 def test_configured_subject_without_superadmin_role_grants_no_privilege(make_session, monkeypatch):
     from app.config import get_settings
 
