@@ -29,6 +29,7 @@ class Settings(BaseSettings):
     oidc_client_secret: str = ""  # confidential BFF client; loaded from Vault in production
     oidc_redirect_uri: str = ""
     oidc_role_claim: str = "soc_role"
+    primary_superadmin_subject: str = ""  # Stable subject in the configured identity provider
     oidc_allowed_algs: list[str] = ["RS256", "ES256"]
     oidc_step_up_acr: str = "mfa-webauthn"
     oidc_account_url: str = ""  # self-service account page; defaults to Keycloak's <issuer>/account/ when empty

@@ -15,7 +15,7 @@ from .. import audit
 from .. import keycloak_admin as kc
 from ..config import get_settings
 from ..db import get_db
-from ..deps import Principal, require, require_admin_step_up
+from ..deps import Principal, is_primary_superadmin_account, require, require_admin_step_up
 from ..models import ApiToken, AuditEvent, BackupJob, Client, ClientMembership, RetentionPolicy, SessionRecord, SlaPolicy, User, utcnow
 from ..policy import CAPABILITIES, ROLES, SEVERITIES, role_capabilities, set_role_overrides
 from ..security import hash_password, new_token, new_totp_secret, password_policy_ok, sha256_hex
@@ -33,7 +33,7 @@ router = APIRouter(prefix="/api", tags=["admin"])
 # ------------------------------------------------------------------------ users
 def user_out(db: Session, u: User) -> dict[str, Any]:
     cids = list(db.execute(select(ClientMembership.client_id).where(ClientMembership.user_id == u.id)).scalars())
-    return {"id": u.id, "email": u.email, "name": u.name, "role": u.role, "grants": u.grants, "denied": u.denied, "all_clients": u.all_clients, "client_ids": cids, "active": u.active, "identity_status": "local" if u.subject.startswith("dev:") else "pending" if u.subject.startswith("pending:") else "linked", "last_login_at": iso(u.last_login_at)}
+    return {"id": u.id, "email": u.email, "name": u.name, "role": u.role, "is_primary_superadmin": is_primary_superadmin_account(u), "grants": u.grants, "denied": u.denied, "all_clients": u.all_clients, "client_ids": cids, "active": u.active, "identity_status": "local" if u.subject.startswith("dev:") else "pending" if u.subject.startswith("pending:") else "linked", "last_login_at": iso(u.last_login_at)}
 
 
 @router.get("/admin/users")
@@ -104,6 +104,11 @@ def create_user(body: UserIn, p: Principal = Depends(require_admin_step_up("user
     return {**user_out(db, u), **out}
 
 
+def _protect_superadmin_target(p: Principal, user: User) -> None:
+    if is_primary_superadmin_account(user) or (user.role == "superadmin" and not p.is_primary_superadmin):
+        raise HTTPException(403, "this super admin account is protected")
+
+
 class PasswordIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     password: str = Field(min_length=12, max_length=256)
@@ -113,8 +118,9 @@ def _password_target(db: Session, uid: str, p: Principal, body: PasswordIn) -> U
     u = db.get(User, uid)
     if u is None or u.subject == "system:automation":
         raise HTTPException(404, "user not found")
-    if u.id == p.user.id or u.role == "superadmin":
-        raise HTTPException(403, "use your identity provider account page to change the super admin password")
+    if u.id == p.user.id:
+        raise HTTPException(403, "use your identity provider account page to change your password")
+    _protect_superadmin_target(p, u)
     if not password_policy_ok(body.password):
         raise HTTPException(400, "password must be 12+ chars with upper, lower and a digit")
     if _external_idp():
@@ -173,8 +179,9 @@ def patch_user(uid: str, body: UserPatch, p: Principal = Depends(require_admin_s
         raise HTTPException(404, "not found")
     if u.id == p.user.id:
         raise HTTPException(403, "you cannot change your own account")
-    if u.role == "superadmin":
-        raise HTTPException(403, "the super admin account cannot be modified from here")
+    _protect_superadmin_target(p, u)
+    if u.role == "superadmin" and body.role:
+        raise HTTPException(400, "change super admin role membership in your identity provider")
     email = body.email.strip().lower() if body.email is not None else u.email
     profile_changed = email != u.email or (body.name is not None and body.name != u.name)
     expected = None if u.subject.startswith(("dev:", "pending:")) else u.subject
@@ -267,8 +274,7 @@ def delete_user(uid: str, p: Principal = Depends(require_admin_step_up("users.pr
         raise HTTPException(404, "user not found")
     if u.id == p.user.id:
         raise HTTPException(403, "you cannot delete your own account")
-    if u.role == "superadmin":
-        raise HTTPException(403, "the super admin account cannot be deleted")
+    _protect_superadmin_target(p, u)
     keycloak = "not_linked"
     if get_settings().auth_mode == "oidc":
         if _external_idp():
@@ -357,8 +363,8 @@ def revoke_sessions(uid: str, p: Principal = Depends(require_admin_step_up("admi
     u = db.get(User, uid)
     if u is None:
         raise HTTPException(404, "user not found")
-    if u.role == "superadmin" and not p.is_superadmin:
-        raise HTTPException(403, "the super admin account is protected")
+    if u.id != p.user.id:
+        _protect_superadmin_target(p, u)
     n = revoke_all(db, uid)
     audit.record(db, "user.revoke_sessions", actor=p.label, actor_id=p.user.id, resource_type="user", resource_id=uid, ip=p.ip, meta={"count": n})
     return {"revoked": n}
@@ -402,8 +408,8 @@ def revoke_token(tid: str, p: Principal = Depends(require("admin.tokens")), db: 
     if t is None or (t.user_id != p.user.id and not p.can("admin.users")):
         raise HTTPException(404, "not found")
     owner = db.get(User, t.user_id)
-    if owner and owner.role == "superadmin" and not p.is_superadmin:
-        raise HTTPException(403, "the super admin account is protected")
+    if owner and owner.id != p.user.id:
+        _protect_superadmin_target(p, owner)
     t.revoked = True
     audit.record(db, "token.revoke", actor=p.label, actor_id=p.user.id, resource_type="api_token", resource_id=tid, ip=p.ip)
     return {"ok": True}
