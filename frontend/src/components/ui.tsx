@@ -1,6 +1,6 @@
 import * as Dialog from '@radix-ui/react-dialog';
-import { Eye, EyeOff, Search, X } from 'lucide-react';
-import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from 'react';
+import { CheckCircle2, Eye, EyeOff, Search, X, XCircle } from 'lucide-react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { titleCase } from '../lib/format';
 
 export const Sev = ({ v }: { v: string }) => <span className={`badge sev-${v}`}>{v}</span>;
@@ -100,12 +100,28 @@ type ToastAction = { label: string; run: () => void | Promise<void> };
 type ToastFn = (msg: string, err?: boolean, action?: ToastAction) => void;
 const ToastCtx = createContext<ToastFn>(() => {});
 export const useToast = () => useContext(ToastCtx);
+const TOAST_MS = 6000;
 function ToastItem({ item, dismiss }: { item: { id: number; msg: string; err: boolean; action?: ToastAction }; dismiss: () => void }) {
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState('');
-  return <div className={`toast${item.err ? ' err' : ''}`}><span>{failure || item.msg}</span>
-    {item.action && <button disabled={busy} onClick={async () => { setBusy(true); try { await item.action!.run(); dismiss(); } catch (e) { setFailure(e instanceof Error ? e.message : 'Could not undo the change'); setBusy(false); } }}>{busy ? 'Working…' : item.action.label}</button>}
-    <button aria-label="Dismiss notification" onClick={dismiss}>×</button>
+  const [exiting, setExiting] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout>>();
+  const remaining = useRef(TOAST_MS);
+  const started = useRef(Date.now());
+  const exit = () => { setExiting(true); setTimeout(dismiss, 200); };
+  const pause = () => { clearTimeout(timer.current); remaining.current -= Date.now() - started.current; };
+  const resume = () => { started.current = Date.now(); timer.current = setTimeout(exit, remaining.current); };
+  useEffect(() => {
+    if (item.action) return;
+    timer.current = setTimeout(exit, TOAST_MS);
+    return () => clearTimeout(timer.current);
+  }, []);
+  return <div className={`toast${item.err ? ' err' : ''}${exiting ? ' exit' : ''}`} onMouseEnter={item.action ? undefined : pause} onMouseLeave={item.action ? undefined : resume}>
+    <span className="toast-icon">{item.err ? <XCircle size={16} /> : <CheckCircle2 size={16} />}</span>
+    <span className="toast-msg">{failure || item.msg}</span>
+    {item.action && <button className="toast-action" disabled={busy} onClick={async () => { setBusy(true); try { await item.action!.run(); exit(); } catch (e) { setFailure(e instanceof Error ? e.message : 'Could not undo the change'); setBusy(false); } }}>{busy ? 'Working…' : item.action.label}</button>}
+    <button className="toast-close" aria-label="Dismiss notification" onClick={exit}><X size={14} /></button>
+    {!item.action && <div className="toast-progress"><div className="toast-bar" /></div>}
   </div>;
 }
 export function ToastProvider({ children }: { children: ReactNode }) {
@@ -113,8 +129,6 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const push = useCallback<ToastFn>((msg, err = false, action) => {
     const id = Date.now() + Math.random();
     setItems((x) => [...x, { id, msg, err, action }]);
-    // Undo notifications remain until used or dismissed so keyboard users have time.
-    if (!action) setTimeout(() => setItems((x) => x.filter((i) => i.id !== id)), 6000);
   }, []);
   return <ToastCtx.Provider value={push}>{children}<div className="toast-wrap" aria-live="polite">{items.map((i) => <ToastItem key={i.id} item={i} dismiss={() => setItems((x) => x.filter((v) => v.id !== i.id))} />)}</div></ToastCtx.Provider>;
 }
