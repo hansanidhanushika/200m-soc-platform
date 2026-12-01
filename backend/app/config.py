@@ -58,6 +58,8 @@ class Settings(BaseSettings):
     metrics_token: str = ""  # bearer token for /metrics
     workers_enabled: bool = True
     caldera_internal_url: str = "http://caldera:8888"  # the bundled Caldera on the private Docker network; the only plain-HTTP connector address allowed
+    art_internal_url: str = "http://atomic-red-team:9080"  # bundled ART execution server on the private network
+    art_api_key: str = ""  # API key for the bundled ART server
     keycloak_sync_minutes: int = 15  # scheduled Sync with Keycloak; 0 turns it off
     poll_tick_seconds: int = 5
     outbox_tick_seconds: int = 2
