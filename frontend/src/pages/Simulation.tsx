@@ -50,14 +50,12 @@ function PlatformsPanel() {
                 <div style={{ fontSize: 12, color: 'var(--muted)' }}>{p.system_type}</div>
               </div>
             </div>
-            <p style={{ fontSize: 13, color: 'var(--muted)', margin: '0 0 12px' }}>{p.description}</p>
             <div className="row" style={{ gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>
               {p.capabilities.map((c) => <span key={c} className="badge">{c}</span>)}
             </div>
             <span className={`badge ${p.configured ? 'st-ok' : 'st-disabled'}`}>
               {p.configured ? 'Configured' : 'Not configured'}
             </span>
-            {!p.configured && <p style={{ fontSize: 12, color: 'var(--muted)', margin: '8px 0 0' }}>Configure via Integrations page to enable.</p>}
           </div>
         );
       })}
