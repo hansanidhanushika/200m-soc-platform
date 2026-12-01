@@ -15,11 +15,13 @@ from .models import (
     CaseTemplate,
     Client,
     ClientMembership,
+    ConnectorState,
     ControlResult,
     Finding,
     RetentionPolicy,
     Runbook,
     Server,
+    Tool,
     User,
     utcnow,
 )
@@ -103,3 +105,25 @@ def seed_demo(db: Session) -> dict[str, str]:
             db.add(BackupJob(name=name, component=comp, last_status="success", last_success_at=utcnow() - timedelta(hours=6)))
     db.flush()
     return secrets
+
+
+def seed_bundled_tools(db: Session) -> None:
+    """Auto-register bundled simulation tools when their Docker service is reachable."""
+    s = get_settings()
+    if s.art_api_key and not db.execute(select(Tool.id).where(Tool.type == "atomic_red_team")).first():
+        from .vault import get_secret_store
+        t = Tool(
+            type="atomic_red_team",
+            name="Atomic Red Team",
+            config={"url": s.art_internal_url},
+            status="tested",
+            enabled=True,
+            poll_interval=60,
+        )
+        db.add(t)
+        db.flush()
+        ref = f"tools/{t.id}/api_key"
+        get_secret_store().put(db, ref, s.art_api_key)
+        t.secret_refs = {"api_key": ref}
+        db.add(ConnectorState(tool_id=t.id))
+        db.flush()

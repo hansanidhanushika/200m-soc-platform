@@ -9,7 +9,7 @@ from sqlalchemy import select
 from .config import get_settings
 from .db import create_all, session_scope
 from .models import User
-from .seed import seed_defaults, seed_demo
+from .seed import seed_bundled_tools, seed_defaults, seed_demo
 
 
 def main(argv: list[str]) -> int:
@@ -22,6 +22,7 @@ def main(argv: list[str]) -> int:
         create_all()
         with session_scope() as db:
             seed_defaults(db)
+            seed_bundled_tools(db)
         print("database initialised")
         return 0
     if cmd == "seed-demo":

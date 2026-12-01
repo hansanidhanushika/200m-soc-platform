@@ -169,6 +169,12 @@ def is_bundled_caldera_url(url: str) -> bool:
     return bool(internal) and str(url).rstrip("/") == internal
 
 
+def is_bundled_art_url(url: str) -> bool:
+    """The ART execution server bundled with the platform (compose profile `atomic_red_team`)."""
+    internal = get_settings().art_internal_url.rstrip("/")
+    return bool(internal) and str(url).rstrip("/") == internal
+
+
 def validate_external_egress_url(url: str, *, resolver: Resolver | None = None) -> str:
     """Raise SecurityError unless `url` is https (or http when explicitly allowed), has no
     credentials, and resolves only to public addresses. Unlike `validate_egress_url` (which

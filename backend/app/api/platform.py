@@ -20,7 +20,7 @@ from ..deps import Principal, get_principal, require
 from ..models import Alert, AuditEvent, BootstrapState, Client, Outbox, Server, Tool, User, utcnow
 from ..ratelimit import limiter
 from ..security import constant_eq, hash_password, new_token, new_totp_secret, password_policy_ok
-from ..seed import seed_defaults
+from ..seed import seed_bundled_tools, seed_defaults
 from ..services import events
 from ..services.metrics import soc_metrics
 from ..services.settings_svc import get_setting, set_setting
@@ -238,6 +238,7 @@ def setup_admin(body: SetupIn, request: Request, db: Session = Depends(get_db)) 
     db.add(u)
     db.flush()
     seed_defaults(db)
+    seed_bundled_tools(db)
     st.steps = {"admin": True}
     audit.record(db, "setup.admin_created", actor=email, actor_id=u.id, ip=ip)
     return out

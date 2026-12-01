@@ -26,6 +26,7 @@ case "$PW" in *[!A-Za-z0-9._@!+=-]*) echo "Password may only use letters, digits
   || { echo "Password needs 12+ characters with an upper-case letter, a lower-case letter and a digit."; exit 1; }
 
 KCADMIN="$(rand 24)"
+ART_KEY="$(rand 40)"
 sed \
   -e "s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=$(rand 32)|" \
   -e "s|^KC_DB_PASSWORD=.*|KC_DB_PASSWORD=$(rand 32)|" \
@@ -39,6 +40,8 @@ sed \
   -e "s|^SOC_AUDIT_HMAC_KEY=.*|SOC_AUDIT_HMAC_KEY=$(rand 48)|" \
   -e "s|^SOC_BOOTSTRAP_TOKEN=.*|SOC_BOOTSTRAP_TOKEN=$(rand 32)|" \
   -e "s|^SOC_METRICS_TOKEN=.*|SOC_METRICS_TOKEN=$(rand 32)|" \
+  -e "s|^# ART_API_KEY=.*|ART_API_KEY=$ART_KEY|" \
+  -e "s|^# SOC_ART_API_KEY=.*|SOC_ART_API_KEY=$ART_KEY|" \
   .env.example > .env
 chmod 600 .env
 echo

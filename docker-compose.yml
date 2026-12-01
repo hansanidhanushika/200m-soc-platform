@@ -104,6 +104,22 @@ services:
     networks: [internal, edge]
     security_opt: ["no-new-privileges:true"]
 
+  atomic-red-team:
+    # Atomic Red Team execution server. Optional: add `atomic_red_team` to COMPOSE_PROFILES in .env.
+    # Wraps the ART atomics library behind a REST API the SOC connector talks to at http://atomic-red-team:9080.
+    build: ./services/art-server
+    profiles: [atomic_red_team]
+    restart: unless-stopped
+    environment:
+      ART_API_KEY: ${ART_API_KEY:-}
+      ART_MAX_EXEC_SECONDS: ${ART_MAX_EXEC_SECONDS:-120}
+    ports: ["${ART_BIND:-127.0.0.1}:${ART_PORT:-9080}:9080"]
+    networks: [internal, edge]
+    read_only: true
+    tmpfs: [/tmp]
+    <<: *hardening
+    cap_add: [NET_RAW]   # some atomic tests need raw sockets for network techniques
+
   backend:
     image: ${BACKEND_IMAGE:-soc-backend:local}
     build: ./backend
