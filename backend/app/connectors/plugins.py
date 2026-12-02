@@ -18,7 +18,7 @@ from typing import Any
 import httpx
 import yaml
 
-from ..security import is_bundled_caldera_url, validate_egress_url
+from ..security import is_bundled_art_url, is_bundled_caldera_url, validate_egress_url
 from .base import (
     CheckResult,
     Connector,
@@ -1062,6 +1062,16 @@ class AtomicRedTeam(Connector):
         ["action", "poll_findings"], ["API reachable"],
         setup_hint="Requires an Atomic Red Team execution server (invoke-atomicredteam wrapper). Supports running individual techniques and collecting results.",
     )
+
+    def request(self, method: str, path: str = "", *, url: str | None = None, **kw: Any) -> httpx.Response:
+        internal = self.base_url()
+        target = url or f"{internal}{path}"
+        if is_bundled_art_url(internal) and (target == internal or target.startswith(internal + "/")):
+            try:
+                return self.client().request(method, target, **kw)
+            except httpx.HTTPError as e:
+                raise ConnectorError(f"request failed: {type(e).__name__}") from e
+        return super().request(method, path, url=url, **kw)
 
     def _h(self) -> dict[str, str]:
         return {"Authorization": f"Bearer {self.secrets.get('api_key', '')}", "Content-Type": "application/json"}
