@@ -1157,3 +1157,64 @@ class AttackSimulator(Connector):
                 "mean_time_to_detect": r.get("mttd_seconds"),
             })
         return PollResult(findings=findings, checkpoint=checkpoint)
+
+
+@register
+class OpenBAS(Connector):
+    manifest = Manifest(
+        "openbas", "OpenBAS", "response", "OpenBAS/OpenAEV REST API", ["pull", "action"], "API key",
+        [URL, F("api_key", "API key", "password", secret=True)],
+        ["action", "poll_findings"], ["API reachable"],
+        setup_hint="Open-source Breach and Attack Simulation platform by Filigran (OpenBAS/OpenAEV). "
+                   "Deploy via Docker: https://github.com/OpenAEV-Platform/docker. "
+                   "Create an API token in the OpenBAS UI under Settings > Security > API access.",
+    )
+
+    def _h(self) -> dict[str, str]:
+        return {"Authorization": f"Bearer {self.secrets.get('api_key', '')}", "Content-Type": "application/json"}
+
+    def test(self) -> list[CheckResult]:
+        r = self.json("GET", "/api/health", headers=self._h())
+        if isinstance(r, dict) and r.get("status") != "RUNNING":
+            return [CheckResult("API reachable", False, r.get("status", "unknown status"))]
+        return [CheckResult("API reachable", True)]
+
+    def execute(self, action_key: str, targets: list[str], params: dict[str, Any]) -> dict[str, Any]:
+        if action_key == "run_scenario":
+            scenario_id = params["scenario_id"]
+            body: dict[str, Any] = {}
+            if targets:
+                body["targets"] = targets
+            d = self.json("POST", f"/api/scenarios/{scenario_id}/exercises", headers=self._h(), json=body)
+            return {"exercise_id": d.get("exercise_id", ""), "scenario_id": scenario_id, "status": d.get("status", "created")}
+        if action_key == "run_inject":
+            inject_id = params["inject_id"]
+            d = self.json("POST", f"/api/injects/{inject_id}/execute", headers=self._h(), json={"targets": targets})
+            return {"execution_id": d.get("execution_id", ""), "inject_id": inject_id, "status": d.get("status", "queued")}
+        if action_key == "stop_exercise":
+            exercise_id = params.get("exercise_id") or (targets[0] if targets else "")
+            d = self.json("PUT", f"/api/exercises/{exercise_id}", headers=self._h(), json={"exercise_status": "CANCELED"})
+            return {"exercise_id": exercise_id, "status": d.get("exercise_status", "canceled")}
+        raise ConnectorError(f"unsupported action: {action_key}")
+
+    def poll(self, checkpoint: dict[str, Any], limit: int = 500) -> PollResult:
+        params: dict[str, Any] = {"size": limit}
+        d = self.json("GET", "/api/injects/results", headers=self._h(), params=params)
+        findings = []
+        results = d if isinstance(d, list) else d.get("content", d.get("results", []))
+        for r in results:
+            tid = r.get("inject_attack_patterns", [{}])
+            technique_id = tid[0].get("attack_pattern_external_id", "") if tid else ""
+            findings.append({
+                "id": f"obas-{r.get('inject_id', r.get('id', ''))}",
+                "inject_title": r.get("inject_title", ""),
+                "technique_id": technique_id,
+                "exercise_id": r.get("exercise_id", ""),
+                "scenario": r.get("exercise_name", r.get("scenario_name", "")),
+                "status": r.get("inject_status", r.get("status", "unknown")),
+                "expectation_score": r.get("inject_expectation_score"),
+                "detected": r.get("inject_expectation_score", 0) > 0,
+                "prevention_score": r.get("inject_prevention_score"),
+                "detection_score": r.get("inject_detection_score"),
+            })
+        return PollResult(findings=findings, checkpoint=checkpoint)
