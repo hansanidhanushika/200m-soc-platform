@@ -181,8 +181,9 @@ ACTIONS: dict[str, ActionSpec] = {a.key: a for a in [
     ActionSpec("disable_account", "Disable user account", "wazuh_manager", reversible=True, risk="critical", approvals=2, capability="response.request", target_kind="user"),
     ActionSpec("run_adversary", "Run Caldera adversary emulation", "caldera", risk="high", approvals=2, capability="simulation.write", target_kind="host", params=["adversary_id", "operation_name"]),
     ActionSpec("run_atomic", "Run Atomic Red Team test", "atomic_red_team", risk="high", approvals=2, capability="simulation.write", target_kind="host", params=["technique_id", "test_numbers"]),
-    ActionSpec("run_simulation", "Run BAS simulation scenario", "attack_simulator", risk="high", approvals=2, capability="simulation.write", target_kind="host", params=["scenario_id"]),
-    ActionSpec("stop_simulation", "Stop running simulation", "attack_simulator", risk="low", capability="simulation.write", target_kind="host", params=["simulation_id"]),
+    ActionSpec("run_scenario", "Run OpenBAS scenario", "openbas", risk="high", approvals=2, capability="simulation.write", target_kind="host", params=["scenario_id"]),
+    ActionSpec("run_inject", "Run OpenBAS inject", "openbas", risk="high", approvals=2, capability="simulation.write", target_kind="host", params=["inject_id"]),
+    ActionSpec("stop_exercise", "Stop OpenBAS exercise", "openbas", risk="low", capability="simulation.write", target_kind="host", params=["exercise_id"]),
 ]}
 
 # Targets that may never be the object of an automated or requested response action.

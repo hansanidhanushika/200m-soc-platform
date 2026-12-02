@@ -1114,52 +1114,6 @@ class AtomicRedTeam(Connector):
 
 
 @register
-class AttackSimulator(Connector):
-    manifest = Manifest(
-        "attack_simulator", "Custom BAS", "response", "REST API", ["pull", "action"], "API key",
-        [URL, F("api_key", "API key", "password", secret=True), F("platform_name", "Platform name", default="BAS")],
-        ["action", "poll_findings"], ["API reachable"],
-        setup_hint="Generic Breach and Attack Simulation connector. Works with SafeBreach, AttackIQ, Picus, or any BAS with a REST API.",
-    )
-
-    def _h(self) -> dict[str, str]:
-        return {"Authorization": f"Bearer {self.secrets.get('api_key', '')}", "Content-Type": "application/json"}
-
-    def test(self) -> list[CheckResult]:
-        self.json("GET", "/api/v1/status", headers=self._h())
-        return [CheckResult("API reachable", True)]
-
-    def execute(self, action_key: str, targets: list[str], params: dict[str, Any]) -> dict[str, Any]:
-        if action_key == "run_simulation":
-            body = {"scenario_id": params.get("scenario_id"), "targets": targets, "options": params.get("options", {})}
-            d = self.json("POST", "/api/v1/simulations/run", headers=self._h(), json=body)
-            return {"simulation_id": d.get("id"), "status": d.get("status")}
-        if action_key == "stop_simulation":
-            sim_id = params.get("simulation_id") or (targets[0] if targets else "")
-            d = self.json("POST", f"/api/v1/simulations/{sim_id}/stop", headers=self._h())
-            return {"simulation_id": sim_id, "status": d.get("status")}
-        raise ConnectorError(f"unsupported action: {action_key}")
-
-    def poll(self, checkpoint: dict[str, Any], limit: int = 500) -> PollResult:
-        d = self.json("GET", "/api/v1/simulations/results", headers=self._h(), params={"limit": limit})
-        findings = []
-        for r in (d if isinstance(d, list) else d.get("results", [])):
-            findings.append({
-                "id": f"bas-{r.get('id', '')}",
-                "simulation_id": r.get("simulation_id", ""),
-                "scenario": r.get("scenario_name", ""),
-                "technique_id": r.get("technique_id", ""),
-                "attack_type": r.get("attack_type", ""),
-                "status": r.get("status", "unknown"),
-                "detected": r.get("detected", False),
-                "blocked": r.get("blocked", False),
-                "detection_coverage": r.get("detection_coverage", 0),
-                "mean_time_to_detect": r.get("mttd_seconds"),
-            })
-        return PollResult(findings=findings, checkpoint=checkpoint)
-
-
-@register
 class OpenBAS(Connector):
     manifest = Manifest(
         "openbas", "OpenBAS", "response", "OpenBAS/OpenAEV REST API", ["pull", "action"], "API key",
