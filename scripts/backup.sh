@@ -31,7 +31,7 @@ echo
 
 # --- PostgreSQL (main SOC database) ---
 echo "[1/5] Backing up SOC database..."
-docker compose exec -T postgres pg_dump -U soc -d soc --clean --if-exists > "$BACKUP_DIR/soc-db.sql"
+docker compose exec -T postgres pg_dump -U soc -d soc --clean --if-exists --exclude-table-data=alerts > "$BACKUP_DIR/soc-db.sql"
 echo "  -> soc-db.sql ($(du -h "$BACKUP_DIR/soc-db.sql" | cut -f1))"
 
 # --- PostgreSQL (Keycloak database) ---
