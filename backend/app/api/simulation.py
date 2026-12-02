@@ -16,11 +16,11 @@ from ..policy import ACTIONS
 from ..services import response, tools_svc
 
 router = APIRouter(prefix="/api/simulation", tags=["simulation"])
-SIM_TYPES = ("caldera", "atomic_red_team", "attack_simulator")
+SIM_TYPES = ("caldera", "atomic_red_team", "attack_simulator", "openbas")
 # Starting a simulation runs real attack techniques on hosts, so it goes through the response approval workflow
 # (these actions need two approvals in policy.ACTIONS). Stopping or cleaning up runs at once: it must never wait.
-APPROVAL_ACTIONS = {"run_adversary", "run_atomic", "run_simulation"}
-DIRECT_ACTIONS = {"caldera": {"stop_operation"}, "atomic_red_team": {"cleanup_atomic"}, "attack_simulator": {"stop_simulation"}}
+APPROVAL_ACTIONS = {"run_adversary", "run_atomic", "run_simulation", "run_scenario", "run_inject"}
+DIRECT_ACTIONS = {"caldera": {"stop_operation"}, "atomic_red_team": {"cleanup_atomic"}, "attack_simulator": {"stop_simulation"}, "openbas": {"stop_exercise"}}
 
 
 @router.get("/platforms")
