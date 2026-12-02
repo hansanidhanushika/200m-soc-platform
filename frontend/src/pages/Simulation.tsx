@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, Crosshair, Play, Target, Zap } from 'lucide-react';
+import { AlertTriangle, Crosshair, Play, Shield, Target, Zap } from 'lucide-react';
 import { useState } from 'react';
 import { Empty, ErrorBox, Loading, PageHead } from '../components/ui';
 import { get, post } from '../lib/api';
@@ -7,8 +7,8 @@ import { useAuth } from '../lib/auth';
 
 type Platform = { system_type: string; name: string; description: string; configured: boolean; tool_id: string | null; capabilities: string[] };
 
-const TYPE_ICONS: Record<string, typeof Target> = { caldera: Crosshair, atomic_red_team: Zap, attack_simulator: Target };
-const TYPE_COLORS: Record<string, string> = { caldera: 'var(--bad)', atomic_red_team: 'var(--warn)', attack_simulator: 'var(--accent)' };
+const TYPE_ICONS: Record<string, typeof Target> = { caldera: Crosshair, atomic_red_team: Zap, openbas: Shield };
+const TYPE_COLORS: Record<string, string> = { caldera: 'var(--bad)', atomic_red_team: 'var(--warn)', openbas: 'var(--accent)' };
 
 export default function Simulation() {
   const [tab, setTab] = useState<'platforms' | 'run' | 'results'>('platforms');
@@ -90,20 +90,21 @@ function RunPanel() {
   const ACTION_OPTIONS: Record<string, { key: string; label: string }[]> = {
     caldera: [{ key: 'run_adversary', label: 'Run adversary emulation' }, { key: 'stop_operation', label: 'Stop operation' }],
     atomic_red_team: [{ key: 'run_atomic', label: 'Run atomic test' }, { key: 'cleanup_atomic', label: 'Cleanup test' }],
-    attack_simulator: [{ key: 'run_simulation', label: 'Run simulation' }, { key: 'stop_simulation', label: 'Stop simulation' }],
+    openbas: [{ key: 'run_scenario', label: 'Run scenario' }, { key: 'run_inject', label: 'Run inject' }, { key: 'stop_exercise', label: 'Stop exercise' }],
   };
 
   const selected = configured.find((p) => p.tool_id === selectedTool);
   const actions = selected ? ACTION_OPTIONS[selected.system_type] ?? [] : [];
   // Starting a simulation runs real attack techniques, so it needs two approvals; stopping or cleaning up runs at once.
-  const NEEDS_APPROVAL = ['run_adversary', 'run_atomic', 'run_simulation'];
+  const NEEDS_APPROVAL = ['run_adversary', 'run_atomic', 'run_scenario', 'run_inject'];
   const PARAM_TEMPLATES: Record<string, object> = {
     run_adversary: { adversary_id: '', operation_name: `sim-${new Date().toISOString().slice(0, 10)}` },
     stop_operation: { operation_id: '' },
     run_atomic: { technique_id: 'T1059.001', test_numbers: [1] },
     cleanup_atomic: { execution_id: '' },
-    run_simulation: { scenario_id: '' },
-    stop_simulation: { simulation_id: '' },
+    run_scenario: { scenario_id: '' },
+    run_inject: { inject_id: '' },
+    stop_exercise: { exercise_id: '' },
   };
   const approval = NEEDS_APPROVAL.includes(actionKey);
   const targetLabel = selected?.system_type === 'caldera' ? 'Agent group (e.g. red)' : 'Targets (comma-separated hosts)';
