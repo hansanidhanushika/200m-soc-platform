@@ -92,6 +92,8 @@ CAPABILITIES: dict[str, str] = {
     "mssp.view": "l2",
     "uptime.read": "l1",
     "uptime.write": "l2",
+    "ddos.read": "l1",
+    "ddos.write": "l2",
 }
 
 

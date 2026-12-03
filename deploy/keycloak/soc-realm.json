@@ -168,6 +168,14 @@
           "description": "Correlation: write (default minimum role: l2)"
         },
         {
+          "name": "ddos.read",
+          "description": "Ddos: read (default minimum role: l1)"
+        },
+        {
+          "name": "ddos.write",
+          "description": "Ddos: write (default minimum role: l2)"
+        },
+        {
           "name": "detections.read",
           "description": "Detections: read (default minimum role: viewer)"
         },
@@ -400,6 +408,8 @@
           "copilot.write",
           "correlation.read",
           "correlation.write",
+          "ddos.read",
+          "ddos.write",
           "detections.read",
           "detections.write",
           "evidence.read",
@@ -479,6 +489,8 @@
           "copilot.write",
           "correlation.read",
           "correlation.write",
+          "ddos.read",
+          "ddos.write",
           "detections.read",
           "detections.write",
           "evidence.read",
@@ -548,6 +560,7 @@
           "compliance.read",
           "copilot.read",
           "correlation.read",
+          "ddos.read",
           "detections.read",
           "evidence.read",
           "evidence.write",
@@ -595,6 +608,7 @@
               "compliance.read",
               "copilot.read",
               "correlation.read",
+              "ddos.read",
               "detections.read",
               "evidence.read",
               "evidence.write",
@@ -640,6 +654,7 @@
               "compliance.write",
               "copilot.write",
               "correlation.write",
+              "ddos.write",
               "detections.write",
               "hunts.read",
               "hunts.request",
