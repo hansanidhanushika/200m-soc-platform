@@ -79,28 +79,29 @@ function formatDuration(s: number | null): string {
   return `${s}s`;
 }
 
-// ------------------------------------------------------------------ stat cards
-function StatCards({ summary }: { summary: Summary }) {
+// ------------------------------------------------------------------ KPI row
+function KpiRow({ summary, tab, setTab }: { summary: Summary; tab: string; setTab: (t: 'providers' | 'events') => void }) {
   return (
-    <div className="stat-row">
-      <div className="stat-card">
-        <span className="stat-value">{summary.providers}</span>
-        <span className="stat-label">Providers</span>
-        <span className="stat-sub">{summary.connected} connected</span>
-      </div>
-      <div className="stat-card">
-        <span className="stat-value" style={{ color: summary.active_attacks > 0 ? 'var(--bad)' : 'var(--ok)' }}>
-          {summary.active_attacks}
-        </span>
-        <span className="stat-label">Active Attacks</span>
-      </div>
-      <div className="stat-card">
-        <span className="stat-value">{summary.events_24h}</span>
-        <span className="stat-label">Events (24h)</span>
-      </div>
-      <div className="stat-card">
-        <span className="stat-value" style={{ color: 'var(--ok)' }}>{summary.mitigated_24h}</span>
-        <span className="stat-label">Mitigated (24h)</span>
+    <div className="kpi-row" style={{ marginBottom: 16 }}>
+      <button type="button" className="kpi" style={{ cursor: 'pointer', border: tab === 'providers' ? '2px solid var(--accent)' : undefined, textAlign: 'left' }} onClick={() => setTab('providers')}>
+        <Shield size={18} style={{ color: 'var(--accent)' }} />
+        <div><strong>{summary.providers}</strong><small>Providers</small></div>
+      </button>
+      <button type="button" className="kpi" style={{ cursor: 'pointer', textAlign: 'left' }}>
+        <CheckCircle2 size={18} style={{ color: 'var(--ok)' }} />
+        <div><strong>{summary.connected}</strong><small>Connected</small></div>
+      </button>
+      <button type="button" className="kpi" style={{ cursor: 'pointer', border: tab === 'events' ? '2px solid var(--bad)' : undefined, textAlign: 'left' }} onClick={() => setTab('events')}>
+        <Zap size={18} style={{ color: summary.active_attacks > 0 ? 'var(--bad)' : 'var(--muted)' }} />
+        <div><strong>{summary.active_attacks}</strong><small>Active Attacks</small></div>
+      </button>
+      <button type="button" className="kpi" style={{ cursor: 'pointer', border: tab === 'events' ? '2px solid var(--accent)' : undefined, textAlign: 'left' }} onClick={() => setTab('events')}>
+        <AlertTriangle size={18} style={{ color: 'var(--accent)' }} />
+        <div><strong>{summary.events_24h}</strong><small>Events (24h)</small></div>
+      </button>
+      <div className="kpi">
+        <CheckCircle2 size={18} style={{ color: 'var(--ok)' }} />
+        <div><strong>{summary.mitigated_24h}</strong><small>Mitigated (24h)</small></div>
       </div>
     </div>
   );
@@ -248,24 +249,21 @@ export default function DdosMonitoring() {
 
   return (
     <div className="page-ddos">
-      <PageHead title="DDoS Monitoring" sub="Monitor DDoS protection providers and attack events">
-        <button className="btn primary" onClick={() => setDrawer('new')}><Plus size={14} /> Add Provider</button>
-      </PageHead>
+      <PageHead title="DDoS Monitoring" sub="Monitor DDoS protection providers and attack events" eyebrow="MONITOR" />
 
-      {summaryQ.data && <StatCards summary={summaryQ.data} />}
+      {summaryQ.data && <KpiRow summary={summaryQ.data} tab={tab} setTab={setTab} />}
 
-      <div className="tab-bar">
-        <button className={`tab-btn ${tab === 'providers' ? 'active' : ''}`} onClick={() => setTab('providers')}>
-          <Shield size={14} /> Providers ({summaryQ.data?.providers ?? 0})
-        </button>
-        <button className={`tab-btn ${tab === 'events' ? 'active' : ''}`} onClick={() => setTab('events')}>
-          <Zap size={14} /> Events ({summaryQ.data?.events_24h ?? 0})
-        </button>
+      <div className="toolbar" style={{ marginBottom: 16 }}>
+        <SearchBox value={search} onChange={setSearch} placeholder="Search providers…" />
+        <div role="tablist" style={{ display: 'flex', gap: 2, background: 'var(--soft)', borderRadius: 'var(--radius-sm)', padding: 2 }}>
+          <button role="tab" className={`btn small${tab === 'providers' ? ' primary' : ''}`} onClick={() => setTab('providers')}>Providers</button>
+          <button role="tab" className={`btn small${tab === 'events' ? ' primary' : ''}`} onClick={() => setTab('events')}>Events</button>
+        </div>
+        <button className="btn primary small" onClick={() => setDrawer('new')} style={{ marginLeft: 'auto' }}><Plus size={14} /> Add Provider</button>
       </div>
 
       {tab === 'providers' && (
         <>
-          <SearchBox value={search} onChange={setSearch} placeholder="Search providers…" />
           {providersQ.isLoading && <Loading />}
           {providersQ.error && <ErrorBox error={providersQ.error} onRetry={() => providersQ.refetch()} />}
           {!providersQ.isLoading && providers.length === 0 && (
