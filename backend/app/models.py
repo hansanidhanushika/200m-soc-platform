@@ -1141,6 +1141,7 @@ class DdosProvider(Base):
 
 class DdosEvent(Base):
     __tablename__ = "ddos_events"
+    __table_args__ = (Index("ix_ddos_events_provider_started", "provider_id", "started_at"),)
     id: Mapped[str] = _pk()
     provider_id: Mapped[str] = mapped_column(ForeignKey("ddos_providers.id", ondelete="CASCADE"), index=True)
     event_type: Mapped[str] = mapped_column(String(40))
