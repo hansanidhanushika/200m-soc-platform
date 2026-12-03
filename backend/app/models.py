@@ -1118,3 +1118,42 @@ class UptimeDay(Base):
     response_samples: Mapped[int] = mapped_column(Integer)
     first_failure_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     last_failure_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+
+
+# --------------------------------------------------------------------------- ddos monitoring
+class DdosProvider(Base):
+    __tablename__ = "ddos_providers"
+    id: Mapped[str] = _pk()
+    name: Mapped[str] = mapped_column(String(200))
+    provider_type: Mapped[str] = mapped_column(String(40))
+    api_url: Mapped[str] = mapped_column(String(2000), default="")
+    config: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    secret_ref: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    status: Mapped[str] = mapped_column(String(20), default="draft")
+    last_check_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    last_error: Mapped[str] = mapped_column(String(1000), default="")
+    client_id: Mapped[str | None] = mapped_column(ForeignKey("clients.id"), nullable=True, index=True)
+    created_by: Mapped[str] = mapped_column(String(200), default="")
+    created_at: Mapped[datetime] = _ts()
+    updated_at: Mapped[datetime] = _ts()
+
+
+class DdosEvent(Base):
+    __tablename__ = "ddos_events"
+    __table_args__ = (Index("ix_ddos_events_provider_started", "provider_id", "started_at"),)
+    id: Mapped[str] = _pk()
+    provider_id: Mapped[str] = mapped_column(ForeignKey("ddos_providers.id", ondelete="CASCADE"), index=True)
+    event_type: Mapped[str] = mapped_column(String(40))
+    severity: Mapped[str] = mapped_column(String(10), default="medium")
+    attack_type: Mapped[str] = mapped_column(String(60), default="")
+    source_ips: Mapped[list[Any]] = mapped_column(JSON, default=list)
+    target: Mapped[str] = mapped_column(String(500), default="")
+    peak_rps: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    peak_bps: Mapped[float | None] = mapped_column(Float, nullable=True)
+    duration_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    mitigated: Mapped[bool] = mapped_column(Boolean, default=False)
+    details: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    started_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    ended_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    created_at: Mapped[datetime] = _ts()
