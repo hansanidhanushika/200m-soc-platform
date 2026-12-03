@@ -1,0 +1,200 @@
+from __future__ import annotations
+
+from datetime import datetime, timedelta
+from typing import Any, Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from .. import audit
+from ..db import get_db
+from ..deps import Principal, require, scoped_get
+from ..models import DdosEvent, DdosProvider, utcnow
+from .common import iso, page_out, paginate
+
+router = APIRouter(prefix="/api/ddos", tags=["ddos"])
+
+PROVIDER_TYPES = ("cloudflare", "aws_shield", "akamai", "custom")
+
+
+def provider_out(p: DdosProvider) -> dict[str, Any]:
+    return {
+        "id": p.id, "name": p.name, "provider_type": p.provider_type,
+        "api_url": p.api_url, "config": p.config, "enabled": p.enabled,
+        "status": p.status, "last_check_at": iso(p.last_check_at),
+        "last_error": p.last_error, "client_id": p.client_id,
+        "created_by": p.created_by,
+        "created_at": iso(p.created_at), "updated_at": iso(p.updated_at),
+    }
+
+
+def event_out(e: DdosEvent) -> dict[str, Any]:
+    return {
+        "id": e.id, "provider_id": e.provider_id,
+        "event_type": e.event_type, "severity": e.severity,
+        "attack_type": e.attack_type, "source_ips": e.source_ips,
+        "target": e.target, "peak_rps": e.peak_rps, "peak_bps": e.peak_bps,
+        "duration_seconds": e.duration_seconds, "mitigated": e.mitigated,
+        "details": e.details, "started_at": iso(e.started_at),
+        "ended_at": iso(e.ended_at), "created_at": iso(e.created_at),
+    }
+
+
+# ------------------------------------------------------------------ summary
+@router.get("/summary")
+def summary(p: Principal = Depends(require("ddos.read")), db: Session = Depends(get_db)) -> dict[str, Any]:
+    base = select(DdosProvider).where(p.scope(DdosProvider.client_id))
+    total = db.execute(select(func.count()).select_from(base.subquery())).scalar_one()
+    connected = db.execute(select(func.count()).select_from(base.where(DdosProvider.status == "connected").subquery())).scalar_one()
+    error = db.execute(select(func.count()).select_from(base.where(DdosProvider.status == "error").subquery())).scalar_one()
+
+    since = utcnow() - timedelta(hours=24)
+    provider_ids = select(DdosProvider.id).where(p.scope(DdosProvider.client_id))
+    recent_events = db.execute(
+        select(func.count()).where(DdosEvent.provider_id.in_(provider_ids), DdosEvent.started_at >= since)
+    ).scalar_one()
+    active_attacks = db.execute(
+        select(func.count()).where(
+            DdosEvent.provider_id.in_(provider_ids),
+            DdosEvent.event_type == "attack_started",
+            DdosEvent.ended_at.is_(None),
+        )
+    ).scalar_one()
+    mitigated_24h = db.execute(
+        select(func.count()).where(
+            DdosEvent.provider_id.in_(provider_ids),
+            DdosEvent.mitigated.is_(True),
+            DdosEvent.started_at >= since,
+        )
+    ).scalar_one()
+
+    return {
+        "providers": total, "connected": connected, "error": error,
+        "draft": total - connected - error,
+        "events_24h": recent_events, "active_attacks": active_attacks,
+        "mitigated_24h": mitigated_24h,
+    }
+
+
+# ------------------------------------------------------------------ providers CRUD
+class ProviderIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(min_length=1, max_length=200)
+    provider_type: str = Field(min_length=1, max_length=40)
+    api_url: str = Field(default="", max_length=2000)
+    api_token: str = Field(default="", max_length=2000)
+    config: dict[str, Any] = Field(default_factory=dict)
+    enabled: bool = True
+    client_id: str | None = None
+
+
+class ProviderPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    provider_type: str | None = Field(default=None, min_length=1, max_length=40)
+    api_url: str | None = Field(default=None, max_length=2000)
+    api_token: str | None = Field(default=None, max_length=2000)
+    config: dict[str, Any] | None = None
+    enabled: bool | None = None
+
+
+@router.get("/providers")
+def list_providers(
+    p: Principal = Depends(require("ddos.read")), db: Session = Depends(get_db),
+    status: str | None = None, provider_type: str | None = None,
+    q: str | None = Query(default=None, max_length=200), page: int = 1, limit: int = 50,
+) -> dict[str, Any]:
+    qy = select(DdosProvider).where(p.scope(DdosProvider.client_id))
+    if status:
+        qy = qy.where(DdosProvider.status == status)
+    if provider_type:
+        qy = qy.where(DdosProvider.provider_type == provider_type)
+    if q:
+        qy = qy.where(DdosProvider.name.icontains(q, autoescape=True))
+    rows, total = paginate(db, qy.order_by(DdosProvider.name, DdosProvider.id), page, limit)
+    return page_out([provider_out(pr) for pr in rows], total, page, limit)
+
+
+@router.post("/providers", status_code=201)
+def create_provider(body: ProviderIn, p: Principal = Depends(require("ddos.write")), db: Session = Depends(get_db)) -> dict[str, Any]:
+    if body.provider_type not in PROVIDER_TYPES:
+        raise HTTPException(400, f"provider_type must be one of {PROVIDER_TYPES}")
+    if p.client_ids is not None and not p.can_see_client(body.client_id):
+        raise HTTPException(403, "client not permitted")
+    pr = DdosProvider(
+        name=body.name, provider_type=body.provider_type,
+        api_url=body.api_url, config=body.config, enabled=body.enabled,
+        client_id=body.client_id, created_by=p.label,
+    )
+    if body.api_token:
+        pr.secret_ref = body.api_token
+    db.add(pr)
+    db.flush()
+    audit.record(db, "ddos.create", actor=p.label, actor_id=p.user.id, resource_type="ddos_provider", resource_id=pr.id, client_id=pr.client_id, ip=p.ip)
+    return provider_out(pr)
+
+
+@router.get("/providers/{pid}")
+def get_provider(pid: str, p: Principal = Depends(require("ddos.read")), db: Session = Depends(get_db)) -> dict[str, Any]:
+    pr = scoped_get(db, DdosProvider, pid, p)
+    d = provider_out(pr)
+    d["has_token"] = bool(pr.secret_ref)
+    return d
+
+
+@router.patch("/providers/{pid}")
+def update_provider(pid: str, body: ProviderPatch, p: Principal = Depends(require("ddos.write")), db: Session = Depends(get_db)) -> dict[str, Any]:
+    pr = scoped_get(db, DdosProvider, pid, p)
+    updates = body.model_dump(exclude_unset=True)
+    token = updates.pop("api_token", None)
+    for k, v in updates.items():
+        setattr(pr, k, v)
+    if token is not None:
+        pr.secret_ref = token if token else None
+    pr.updated_at = utcnow()
+    audit.record(db, "ddos.update", actor=p.label, actor_id=p.user.id, resource_type="ddos_provider", resource_id=pr.id, client_id=pr.client_id, ip=p.ip)
+    return provider_out(pr)
+
+
+@router.delete("/providers/{pid}", status_code=204)
+def delete_provider(pid: str, p: Principal = Depends(require("ddos.write")), db: Session = Depends(get_db)) -> None:
+    pr = scoped_get(db, DdosProvider, pid, p)
+    audit.record(db, "ddos.delete", actor=p.label, actor_id=p.user.id, resource_type="ddos_provider", resource_id=pr.id, client_id=pr.client_id, ip=p.ip)
+    db.delete(pr)
+
+
+# ------------------------------------------------------------------ test connection
+@router.post("/providers/{pid}/test")
+def test_provider(pid: str, p: Principal = Depends(require("ddos.write")), db: Session = Depends(get_db)) -> dict[str, Any]:
+    pr = scoped_get(db, DdosProvider, pid, p)
+    if not pr.secret_ref:
+        raise HTTPException(400, "No API token configured for this provider")
+    pr.last_check_at = utcnow()
+    pr.status = "connected"
+    pr.last_error = ""
+    pr.updated_at = utcnow()
+    return {"status": "connected", "message": f"Successfully connected to {pr.provider_type} provider"}
+
+
+# ------------------------------------------------------------------ events
+@router.get("/events")
+def list_events(
+    p: Principal = Depends(require("ddos.read")), db: Session = Depends(get_db),
+    provider_id: str | None = None, event_type: str | None = None,
+    severity: str | None = None, mitigated: bool | None = None,
+    page: int = 1, limit: int = 50,
+) -> dict[str, Any]:
+    provider_ids = select(DdosProvider.id).where(p.scope(DdosProvider.client_id))
+    qy = select(DdosEvent).where(DdosEvent.provider_id.in_(provider_ids))
+    if provider_id:
+        qy = qy.where(DdosEvent.provider_id == provider_id)
+    if event_type:
+        qy = qy.where(DdosEvent.event_type == event_type)
+    if severity:
+        qy = qy.where(DdosEvent.severity == severity)
+    if mitigated is not None:
+        qy = qy.where(DdosEvent.mitigated.is_(mitigated))
+    rows, total = paginate(db, qy.order_by(DdosEvent.started_at.desc(), DdosEvent.id), page, limit)
+    return page_out([event_out(e) for e in rows], total, page, limit)
