@@ -223,13 +223,32 @@ class Cortex(Connector):
         return {"analyzers": out, "verdict": "unknown"}
 
 
+_MISP_TLP_MAP = {"1": "WHITE", "2": "GREEN", "3": "AMBER", "4": "RED"}
+_MISP_TYPE_MAP = {
+    "ip-src": "ip", "ip-dst": "ip", "ip-src|port": "ip", "ip-dst|port": "ip",
+    "domain": "domain", "hostname": "domain",
+    "url": "url", "uri": "url", "link": "url",
+    "md5": "hash", "sha1": "hash", "sha256": "hash", "sha512": "hash",
+    "filename|md5": "hash", "filename|sha1": "hash", "filename|sha256": "hash",
+    "email-src": "email", "email-dst": "email", "email": "email",
+}
+
+
+def _misp_attr_value(attr: dict[str, Any]) -> str:
+    """Extract the indicator value from a MISP attribute, handling composite types like ip-src|port."""
+    v = str(attr.get("value", ""))
+    if "|" in attr.get("type", "") and "|" in v:
+        v = v.split("|")[0]
+    return v.strip()
+
+
 @register
 class Misp(Connector):
     manifest = Manifest(
         "misp", "MISP", "intel", "REST API (PyMISP)", ["pull", "action"], "Auth key",
         [URL, F("auth_key", "Auth key", "password", secret=True), F("default_event", "Default event for IOC push", required=False),
          F("default_tlp", "Default TLP", required=False, default="AMBER"), CA],
-        ["enrich"], ["Test attribute search works"],
+        ["enrich", "poll_findings", "action"], ["Test attribute search works"],
     )
 
     def _h(self) -> dict[str, str]:
@@ -243,6 +262,69 @@ class Misp(Connector):
         d = self.json("POST", "/attributes/restSearch", headers=self._h(), json={"value": indicator, "returnFormat": "json", "limit": 20})
         attrs = d.get("response", {}).get("Attribute", [])
         return {"matches": len(attrs), "events": sorted({a.get("event_id") for a in attrs}), "verdict": "malicious" if attrs else "unknown"}
+
+    def poll(self, checkpoint: dict[str, Any], limit: int = 500) -> PollResult:
+        ts = checkpoint.get("ts")
+        body: dict[str, Any] = {"returnFormat": "json", "limit": limit, "published": True}
+        if ts:
+            body["timestamp"] = ts
+        d = self.json("POST", "/attributes/restSearch", headers=self._h(), json=body)
+        attrs = d.get("response", {}).get("Attribute", [])
+        findings: list[dict[str, Any]] = []
+        newest = int(ts or 0)
+        for attr in attrs:
+            misp_type = attr.get("type", "")
+            ioc_type = _MISP_TYPE_MAP.get(misp_type)
+            if not ioc_type:
+                continue
+            value = _misp_attr_value(attr)
+            if not value:
+                continue
+            attr_ts = int(attr.get("timestamp", 0))
+            if attr_ts > newest:
+                newest = attr_ts
+            event = attr.get("Event", {})
+            tlp_id = str(attr.get("distribution", event.get("distribution", "3")))
+            findings.append({
+                "type": ioc_type,
+                "value": value,
+                "misp_type": misp_type,
+                "event_id": str(attr.get("event_id", "")),
+                "event_info": str(event.get("info", ""))[:400],
+                "category": str(attr.get("category", "")),
+                "to_ids": bool(attr.get("to_ids")),
+                "tlp": _MISP_TLP_MAP.get(tlp_id, "AMBER"),
+                "confidence": 70 if attr.get("to_ids") else 40,
+                "uuid": str(attr.get("uuid", "")),
+                "comment": str(attr.get("comment", ""))[:200],
+                "timestamp": attr_ts,
+            })
+        cp = {"ts": str(newest)} if newest else dict(checkpoint)
+        return PollResult(findings=findings, checkpoint=cp)
+
+    def execute(self, action_key: str, targets: list[str], params: dict[str, Any]) -> dict[str, Any]:
+        if action_key != "push_ioc":
+            raise ConnectorError(f"unsupported action: {action_key}")
+        event_id = params.get("event_id") or self.cfg.get("default_event")
+        if not event_id:
+            raise ConnectorError("event_id is required (or set default_event in the connector config)")
+        ioc_type = params.get("type", "ip")
+        misp_type_map = {"ip": "ip-src", "domain": "domain", "url": "url", "hash": "sha256", "email": "email-src"}
+        misp_type = misp_type_map.get(ioc_type, "ip-src")
+        results: list[dict[str, Any]] = []
+        for value in targets:
+            body = {
+                "event_id": event_id,
+                "type": misp_type,
+                "value": value,
+                "to_ids": params.get("to_ids", True),
+                "comment": str(params.get("comment", "Pushed from SOC platform"))[:500],
+                "category": params.get("category", "Network activity"),
+            }
+            d = self.json("POST", "/attributes/add/{eid}".format(eid=event_id), headers=self._h(), json=body)
+            attr = d.get("Attribute", {})
+            results.append({"value": value, "attribute_id": attr.get("id", ""), "uuid": attr.get("uuid", "")})
+        return {"event_id": event_id, "pushed": results}
 
 
 _HOST_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,254}$")

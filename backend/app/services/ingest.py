@@ -235,3 +235,43 @@ def upsert_findings(db: Session, tool: Tool, items: list[dict[str, Any]]) -> int
     if skipped:
         log.info("%s: skipped %d findings for unknown or out-of-scope hosts", tool.type, skipped)
     return n
+
+
+_INDICATOR_TYPES = frozenset({"ip", "domain", "url", "hash", "email"})
+
+
+def upsert_indicators(db: Session, tool: Tool, items: list[dict[str, Any]]) -> int:
+    """Ingest threat indicators from intel connectors (e.g. MISP) into the ThreatIndicator store."""
+    from ..models import ThreatIndicator
+
+    client_id = tool.config.get("client_id")
+    now = utcnow()
+    n = 0
+    for it in items:
+        itype = str(it.get("type", ""))
+        value = str(it.get("value", "")).strip()
+        if itype not in _INDICATOR_TYPES or not value:
+            continue
+        existing = db.execute(
+            select(ThreatIndicator).where(ThreatIndicator.type == itype, ThreatIndicator.value == value)
+        ).scalars().first()
+        if existing:
+            existing.sightings += 1
+            existing.last_seen = now
+            existing.revoked = False
+            if it.get("confidence") and it["confidence"] > existing.confidence:
+                existing.confidence = it["confidence"]
+        else:
+            db.add(ThreatIndicator(
+                type=itype, value=value,
+                labels=([it["category"]] if it.get("category") else ["malicious-activity"]),
+                confidence=int(it.get("confidence", 50)),
+                tlp=str(it.get("tlp", "AMBER")),
+                source=f"misp:{tool.id}",
+                client_id=client_id,
+                first_seen=now, last_seen=now,
+            ))
+        n += 1
+    if n:
+        db.flush()
+    return n
