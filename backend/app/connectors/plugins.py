@@ -321,7 +321,7 @@ class Misp(Connector):
                 "comment": str(params.get("comment", "Pushed from SOC platform"))[:500],
                 "category": params.get("category", "Network activity"),
             }
-            d = self.json("POST", "/attributes/add/{eid}".format(eid=event_id), headers=self._h(), json=body)
+            d = self.json("POST", f"/attributes/add/{event_id}", headers=self._h(), json=body)
             attr = d.get("Attribute", {})
             results.append({"value": value, "attribute_id": attr.get("id", ""), "uuid": attr.get("uuid", "")})
         return {"event_id": event_id, "pushed": results}
