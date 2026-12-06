@@ -120,6 +120,113 @@ services:
     <<: *hardening
     cap_add: [NET_RAW]   # some atomic tests need raw sockets for network techniques
 
+  # --- OpenBAS / OpenAEV (Breach & Attack Simulation) ---
+  # Optional: add `openbas` to COMPOSE_PROFILES in .env to run the full stack.
+  # The SOC connector talks to http://openbas:8080 on the private network.
+  # UI is published on OPENBAS_PORT (default 8085); put your reverse proxy in front for HTTPS.
+
+  openbas-db:
+    image: postgres:17-alpine
+    profiles: [openbas]
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: openbas
+      POSTGRES_USER: ${OPENBAS_DB_USER:-openbas}
+      POSTGRES_PASSWORD: ${OPENBAS_DB_PASSWORD:-changeme}
+    volumes: [openbas-pgdata:/var/lib/postgresql/data]
+    networks: [internal]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${OPENBAS_DB_USER:-openbas} -d openbas"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  openbas-minio:
+    image: minio/minio:latest
+    profiles: [openbas]
+    restart: unless-stopped
+    command: server /data
+    environment:
+      MINIO_ROOT_USER: ${OPENBAS_MINIO_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${OPENBAS_MINIO_PASSWORD:-minioadmin}
+    volumes: [openbas-s3data:/data]
+    networks: [internal]
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  openbas-rabbitmq:
+    image: rabbitmq:4-management-alpine
+    profiles: [openbas]
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: ${OPENBAS_RABBITMQ_USER:-openbas}
+      RABBITMQ_DEFAULT_PASS: ${OPENBAS_RABBITMQ_PASSWORD:-changeme}
+    volumes: [openbas-amqpdata:/var/lib/rabbitmq]
+    networks: [internal]
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  openbas-elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.17.4
+    profiles: [openbas]
+    restart: unless-stopped
+    environment:
+      - discovery.type=single-node
+      - xpack.ml.enabled=false
+      - xpack.security.enabled=false
+      - "ES_JAVA_OPTS=-Xms${OPENBAS_ES_MEMORY:-1G} -Xmx${OPENBAS_ES_MEMORY:-1G}"
+    volumes: [openbas-esdata:/usr/share/elasticsearch/data]
+    networks: [internal]
+    ulimits:
+      memlock: { soft: -1, hard: -1 }
+      nofile: { soft: 65536, hard: 65536 }
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:9200 || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 10
+
+  openbas:
+    image: ${OPENBAS_IMAGE:-openaev/platform:latest}
+    profiles: [openbas]
+    restart: unless-stopped
+    depends_on:
+      openbas-db: { condition: service_healthy }
+      openbas-minio: { condition: service_healthy }
+      openbas-rabbitmq: { condition: service_healthy }
+      openbas-elasticsearch: { condition: service_healthy }
+    environment:
+      - OPENAEV_BASE-URL=${OPENBAS_EXTERNAL_URL:-http://localhost:8085}
+      - OPENAEV_AUTH-LOCAL-ENABLE=true
+      - OPENAEV_ADMIN_EMAIL=${OPENBAS_ADMIN_EMAIL:-admin@soc.local}
+      - OPENAEV_ADMIN_PASSWORD=${OPENBAS_ADMIN_PASSWORD:-changeme}
+      - OPENAEV_ADMIN_TOKEN=${OPENBAS_ADMIN_TOKEN:?set OPENBAS_ADMIN_TOKEN to a UUIDv4 in .env (profile openbas)}
+      - OPENAEV_HEALTHCHECK_KEY=${OPENBAS_HEALTHCHECK_KEY:-healthcheck}
+      - SPRING_DATASOURCE_URL=jdbc:postgresql://openbas-db:5432/openbas
+      - SPRING_DATASOURCE_USERNAME=${OPENBAS_DB_USER:-openbas}
+      - SPRING_DATASOURCE_PASSWORD=${OPENBAS_DB_PASSWORD:-changeme}
+      - MINIO_ENDPOINT=openbas-minio
+      - MINIO_ACCESS-KEY=${OPENBAS_MINIO_USER:-minioadmin}
+      - MINIO_ACCESS-SECRET=${OPENBAS_MINIO_PASSWORD:-minioadmin}
+      - OPENAEV_RABBITMQ_HOSTNAME=openbas-rabbitmq
+      - OPENAEV_RABBITMQ_USER=${OPENBAS_RABBITMQ_USER:-openbas}
+      - OPENAEV_RABBITMQ_PASS=${OPENBAS_RABBITMQ_PASSWORD:-changeme}
+      - ENGINE_URL=http://openbas-elasticsearch:9200
+    ports: ["${OPENBAS_BIND:-127.0.0.1}:${OPENBAS_PORT:-8085}:8080"]
+    networks: [internal, edge]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8080/api/health?health_access_key=${OPENBAS_HEALTHCHECK_KEY:-healthcheck}"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+    <<: *hardening
+
   backend:
     image: ${BACKEND_IMAGE:-soc-backend:local}
     build: ./backend
@@ -170,7 +277,7 @@ services:
     tmpfs: [/tmp]
     <<: *hardening
 
-volumes: { pgdata: {}, kcdata: {}, redisdata: {}, reports: {}, calderaconf: {}, calderadata: {} }
+volumes: { pgdata: {}, kcdata: {}, redisdata: {}, reports: {}, calderaconf: {}, calderadata: {}, openbas-pgdata: {}, openbas-s3data: {}, openbas-amqpdata: {}, openbas-esdata: {} }
 networks:
   internal: { internal: true }   # no outside access: databases, Redis, service-to-service
   edge: {}                       # only used to publish ports on the host

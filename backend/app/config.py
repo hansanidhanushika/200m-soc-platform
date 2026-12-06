@@ -60,6 +60,8 @@ class Settings(BaseSettings):
     caldera_internal_url: str = "http://caldera:8888"  # the bundled Caldera on the private Docker network; the only plain-HTTP connector address allowed
     art_internal_url: str = "http://atomic-red-team:9080"  # bundled ART execution server on the private network
     art_api_key: str = ""  # API key for the bundled ART server
+    openbas_internal_url: str = "http://openbas:8080"  # bundled OpenBAS/OpenAEV on the private network
+    openbas_api_key: str = ""  # admin API token (UUIDv4) for the bundled OpenBAS
     keycloak_sync_minutes: int = 15  # scheduled Sync with Keycloak; 0 turns it off
     poll_tick_seconds: int = 5
     outbox_tick_seconds: int = 2
