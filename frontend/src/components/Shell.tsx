@@ -9,6 +9,7 @@ import { get } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { firstName } from '../lib/format';
 import { useLive } from '../lib/live';
+import { AICopilotChat } from './AICopilotChat';
 import { AlertPopups } from './AlertPopups';
 import { Button } from './Button';
 import { CommandPalette } from './CommandPalette';
@@ -309,6 +310,7 @@ export function Shell() {
         </Dialog.Portal>
       </Dialog.Root>
       {kbdHelp && <KeyboardHelp onClose={() => setKbdHelp(false)} />}
+      {can('copilot.read') && <AICopilotChat />}
     </>
   );
 }
