@@ -28,6 +28,8 @@ def _call_llm(system_prompt: str, user_prompt: str) -> str:
         return _call_anthropic(cfg, system_prompt, user_prompt)
     elif cfg.llm_provider == "openai":
         return _call_openai(cfg, system_prompt, user_prompt)
+    elif cfg.llm_provider == "gemini":
+        return _call_gemini(cfg, system_prompt, user_prompt)
     raise CopilotError(f"Unknown LLM provider: {cfg.llm_provider}")
 
 
@@ -45,6 +47,37 @@ def _call_anthropic(cfg: Any, system_prompt: str, user_prompt: str) -> str:
         raise CopilotError(f"Anthropic API error {resp.status_code}: {resp.text[:300]}")
     data = resp.json()
     return data.get("content", [{}])[0].get("text", "")
+
+
+def _call_gemini(cfg: Any, system_prompt: str, user_prompt: str) -> str:
+    import httpx
+
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{cfg.llm_model}:generateContent"
+    resp = httpx.post(
+        url,
+        headers={"x-goog-api-key": cfg.llm_api_key, "Content-Type": "application/json"},
+        json={
+            "system_instruction": {"parts": [{"text": system_prompt}]},
+            "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
+            "generationConfig": {
+                "maxOutputTokens": cfg.llm_max_tokens,
+                "temperature": cfg.llm_temperature,
+                "thinkingConfig": {"thinkingBudget": 0},
+            },
+        },
+        timeout=90,
+    )
+    if resp.status_code != 200:
+        raise CopilotError(f"Gemini API error {resp.status_code}: {resp.text[:300]}")
+    data = resp.json()
+    cands = data.get("candidates") or []
+    if not cands:
+        raise CopilotError("Gemini returned no response candidates (check model/quota)")
+    parts = cands[0].get("content", {}).get("parts", []) or []
+    text = "".join(p.get("text", "") for p in parts)
+    if not text.strip():
+        raise CopilotError("Gemini returned an empty response")
+    return text
 
 
 def _call_openai(cfg: Any, system_prompt: str, user_prompt: str) -> str:

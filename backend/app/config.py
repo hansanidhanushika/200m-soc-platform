@@ -79,7 +79,7 @@ class Settings(BaseSettings):
     default_timezone: str = "Asia/Colombo"
 
     # --- AI Copilot -------------------------------------------------------
-    llm_provider: Literal["anthropic", "openai", "none"] = "none"
+    llm_provider: Literal["anthropic", "openai", "gemini", "none"] = "none"
     llm_api_key: str = ""
     llm_model: str = "claude-sonnet-4-20250514"
     llm_max_tokens: int = 2048
