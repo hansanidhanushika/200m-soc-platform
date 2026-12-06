@@ -170,7 +170,7 @@ def update_copilot_settings(body: CopilotSettingsIn, p: Principal = Depends(requ
         if field in updates and updates[field] is not None:
             os.environ[env_var] = str(updates[field])
     get_settings.cache_clear()
-    audit.record(db, "copilot.settings_update", actor=p.label, actor_id=p.user.id, ip=p.ip, detail={k: ("***" if k == "api_key" else v) for k, v in updates.items()})
+    audit.record(db, "copilot.settings_update", actor=p.label, actor_id=p.user.id, ip=p.ip, meta={k: ("***" if k == "api_key" else v) for k, v in updates.items()})
     cfg = get_settings()
     return {
         "provider": cfg.llm_provider,
