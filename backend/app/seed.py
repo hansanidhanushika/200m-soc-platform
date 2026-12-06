@@ -127,3 +127,21 @@ def seed_bundled_tools(db: Session) -> None:
         t.secret_refs = {"api_key": ref}
         db.add(ConnectorState(tool_id=t.id))
         db.flush()
+
+    if s.openbas_api_key and not db.execute(select(Tool.id).where(Tool.type == "openbas")).first():
+        from .vault import get_secret_store
+        t = Tool(
+            type="openbas",
+            name="OpenBAS",
+            config={"url": s.openbas_internal_url},
+            status="tested",
+            enabled=True,
+            poll_interval=300,
+        )
+        db.add(t)
+        db.flush()
+        ref = f"tools/{t.id}/api_key"
+        get_secret_store().put(db, ref, s.openbas_api_key)
+        t.secret_refs = {"api_key": ref}
+        db.add(ConnectorState(tool_id=t.id))
+        db.flush()
