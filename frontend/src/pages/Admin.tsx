@@ -11,6 +11,7 @@ import { REFRESH_MS } from '../lib/refresh';
 const TABS = [
   ['users', 'Users', 'admin.users'], ['permissions', 'Permissions', 'admin.users'], ['audit', 'Audit log', 'admin.audit'], ['sla', 'SLA', 'admin.settings'],
   ['retention', 'Retention & settings', 'admin.settings'], ['health', 'Health & backups', 'admin.settings'], ['tokens', 'API tokens', 'admin.tokens'],
+  ['ai', 'AI Provider', 'copilot.write'],
 ] as const;
 
 export default function Admin() {
@@ -28,6 +29,7 @@ export default function Admin() {
       {tab === 'retention' && <Retention />}
       {tab === 'health' && <Health />}
       {tab === 'tokens' && <Tokens />}
+      {tab === 'ai' && <AiProvider />}
     </>
   );
 }
@@ -631,5 +633,110 @@ function AddToken({ caps, onClose, onRaw }: { caps: string[]; onClose: () => voi
       {m.error && <ErrorBox error={m.error} />}
       <button className="btn primary" disabled={m.isPending || v.name.trim().length < 2 || !v.scopes.length || v.days < 1 || v.days > 90} onClick={() => m.mutate(undefined)}>Create</button>
     </Modal>
+  );
+}
+
+const PROVIDERS = [
+  { value: 'anthropic', label: 'Anthropic (Claude)', models: ['claude-sonnet-4-20250514', 'claude-opus-4-20250514', 'claude-haiku-4-20250414'] },
+  { value: 'openai', label: 'OpenAI (GPT)', models: ['gpt-4o', 'gpt-4o-mini', 'gpt-4-turbo', 'o1-mini'] },
+  { value: 'none', label: 'Disabled', models: [] },
+];
+
+function AiProvider() {
+  const toast = useToast();
+  const q = useQuery({ queryKey: ['copilot-settings'], queryFn: () => get<{ provider: string; model: string; max_tokens: number; temperature: number; has_api_key: boolean }>('/api/copilot/settings') });
+  const [v, setV] = useState<{ provider: string; model: string; max_tokens: number; temperature: number; api_key: string } | null>(null);
+  const [testResult, setTestResult] = useState<{ enabled: boolean; provider: string; model: string } | null>(null);
+
+  if (q.data && !v) {
+    setV({ provider: q.data.provider, model: q.data.model, max_tokens: q.data.max_tokens, temperature: q.data.temperature, api_key: '' });
+  }
+
+  const save = useAct(() => {
+    const body: Record<string, unknown> = {};
+    if (v!.provider !== q.data!.provider) body.provider = v!.provider;
+    if (v!.api_key) body.api_key = v!.api_key;
+    if (v!.model !== q.data!.model) body.model = v!.model;
+    if (v!.max_tokens !== q.data!.max_tokens) body.max_tokens = v!.max_tokens;
+    if (v!.temperature !== q.data!.temperature) body.temperature = v!.temperature;
+    return put('/api/copilot/settings', body);
+  }, ['copilot-settings'], 'AI provider settings saved', (r) => {
+    setV({ provider: r.provider, model: r.model, max_tokens: r.max_tokens, temperature: r.temperature, api_key: '' });
+    toast('AI provider settings updated');
+  });
+
+  const testConnection = useAct(() => get('/api/copilot/status'), [], undefined, (r) => setTestResult(r));
+
+  const provider = PROVIDERS.find((p) => p.value === v?.provider);
+  const dirty = v && q.data && (v.provider !== q.data.provider || v.model !== q.data.model || v.max_tokens !== q.data.max_tokens || v.temperature !== q.data.temperature || v.api_key);
+
+  return (
+    <>
+      <div className="row" style={{ marginBottom: 8 }}>
+        <h2>AI Provider Configuration</h2>
+        <span className="spacer" />
+        <button className="btn small" onClick={() => testConnection.mutate(undefined)} disabled={testConnection.isPending}>
+          {testConnection.isPending ? 'Testing…' : 'Test connection'}
+        </button>
+      </div>
+      <p style={{ color: 'var(--muted)', marginBottom: 16 }}>
+        Configure the AI provider for the SOC Copilot chatbot, alert analysis, triage, and response suggestions. API keys are stored securely and never shown after saving.
+      </p>
+
+      {testResult && (
+        <div className={testResult.enabled ? 'notice' : 'error'} role="status" style={{ marginBottom: 16 }}>
+          {testResult.enabled
+            ? `AI provider is active: ${testResult.provider} (${testResult.model})`
+            : 'AI provider is not configured or API key is missing.'}
+        </div>
+      )}
+
+      {q.isLoading ? <Loading /> : q.error ? <ErrorBox error={q.error} /> : v && (
+        <>
+          <div style={{ maxWidth: 560 }}>
+            <Field label="Provider" id="ai-provider">
+              <select id="ai-provider" value={v.provider} onChange={(e) => {
+                const prov = PROVIDERS.find((p) => p.value === e.target.value);
+                setV({ ...v, provider: e.target.value, model: prov?.models[0] ?? v.model });
+              }}>
+                {PROVIDERS.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}
+              </select>
+            </Field>
+
+            {v.provider !== 'none' && (
+              <>
+                <Field label="API Key" id="ai-key" hint={q.data!.has_api_key ? 'A key is configured. Leave blank to keep the existing key.' : 'Enter the API key for the selected provider.'}>
+                  <PasswordInput id="ai-key" value={v.api_key} onChange={(x) => setV({ ...v, api_key: x })} autoComplete="off" placeholder={q.data!.has_api_key ? '••••••••••••••••' : 'Enter API key'} />
+                </Field>
+
+                <Field label="Model" id="ai-model" hint="Select or type a custom model identifier.">
+                  {provider && provider.models.length > 0 ? (
+                    <select id="ai-model" value={v.model} onChange={(e) => setV({ ...v, model: e.target.value })}>
+                      {provider.models.map((m) => <option key={m} value={m}>{m}</option>)}
+                      {!provider.models.includes(v.model) && <option value={v.model}>{v.model} (custom)</option>}
+                    </select>
+                  ) : (
+                    <input id="ai-model" value={v.model} onChange={(e) => setV({ ...v, model: e.target.value })} />
+                  )}
+                </Field>
+
+                <Field label="Max tokens" id="ai-tokens" hint="Maximum response length (256-8192).">
+                  <input id="ai-tokens" type="number" min={256} max={8192} value={v.max_tokens} onChange={(e) => setV({ ...v, max_tokens: Number(e.target.value) })} />
+                </Field>
+
+                <Field label="Temperature" id="ai-temp" hint="Controls randomness (0.0 = deterministic, 1.0 = creative).">
+                  <input id="ai-temp" type="number" min={0} max={1} step={0.1} value={v.temperature} onChange={(e) => setV({ ...v, temperature: Number(e.target.value) })} />
+                </Field>
+              </>
+            )}
+          </div>
+
+          {save.error && <ErrorBox error={save.error} />}
+          <button className="btn primary" disabled={!dirty || save.isPending} onClick={() => save.mutate(undefined)} style={{ marginTop: 12 }}>
+            {save.isPending ? 'Saving…' : 'Save settings'}
+          </button>
+        </>
+      )}
+    </>
   );
 }
