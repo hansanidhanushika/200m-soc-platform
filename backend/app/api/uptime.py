@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from .. import audit
 from ..db import get_db
 from ..deps import Principal, require, scoped_get
-from ..models import User, UptimeCheck, UptimeDay, UptimeMonitor, utcnow
+from ..models import UptimeCheck, UptimeDay, UptimeMonitor, User, utcnow
 from ..ratelimit import limiter
 from ..services import uptime
 from ..services.settings_svc import get_setting
