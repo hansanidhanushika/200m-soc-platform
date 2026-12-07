@@ -18,6 +18,7 @@ from .models import (
     ConnectorState,
     ControlResult,
     Finding,
+    InvestigationTemplate,
     RetentionPolicy,
     Runbook,
     Server,
@@ -37,6 +38,240 @@ TEMPLATES = [
 ]
 GUIDES = ["alert-triage", "false-positive-tuning", "malware-response", "phishing-response", "account-compromise", "vulnerability-management", "server-down", "backup-restore-test", "onboarding-a-server"]
 
+INVESTIGATION_TEMPLATES = [
+    {"name": "Malware Incident", "category": "malware", "severity_default": "high",
+     "mitre_techniques": ["T1059", "T1071", "T1486"],
+     "phases": {
+         "detection": {"checklist": [
+             {"title": "Verify alert fidelity and confirm malicious activity", "required": True},
+             {"title": "Identify affected hosts and users", "required": True},
+             {"title": "Classify malware type (ransomware, trojan, worm, etc.)", "required": True},
+             {"title": "Collect initial IOCs (hashes, IPs, domains)", "required": True},
+             {"title": "Determine initial infection vector", "required": False},
+         ]},
+         "containment": {"checklist": [
+             {"title": "Isolate affected hosts from network", "required": True},
+             {"title": "Block C2 domains/IPs at firewall and proxy", "required": True},
+             {"title": "Disable compromised accounts", "required": True},
+             {"title": "Preserve forensic evidence (memory dump, disk image)", "required": False},
+             {"title": "Notify stakeholders and management", "required": True},
+         ]},
+         "eradication": {"checklist": [
+             {"title": "Remove malware from all affected systems", "required": True},
+             {"title": "Patch exploited vulnerability", "required": True},
+             {"title": "Reset credentials for compromised accounts", "required": True},
+             {"title": "Scan environment for lateral movement indicators", "required": True},
+             {"title": "Update detection rules with new IOCs", "required": False},
+         ]},
+         "recovery": {"checklist": [
+             {"title": "Restore systems from clean backups", "required": True},
+             {"title": "Re-enable network connectivity gradually", "required": True},
+             {"title": "Verify systems are clean with EDR scan", "required": True},
+             {"title": "Monitor for reinfection (72-hour watch)", "required": True},
+         ]},
+         "lessons_learned": {"checklist": [
+             {"title": "Document full incident timeline", "required": True},
+             {"title": "Identify detection gaps and improve rules", "required": True},
+             {"title": "Update response playbooks", "required": False},
+             {"title": "Conduct team debrief", "required": True},
+         ]},
+     }},
+    {"name": "Phishing Campaign", "category": "phishing", "severity_default": "medium",
+     "mitre_techniques": ["T1566", "T1534", "T1598"],
+     "phases": {
+         "detection": {"checklist": [
+             {"title": "Analyze suspicious email headers and content", "required": True},
+             {"title": "Extract and detonate URLs/attachments in sandbox", "required": True},
+             {"title": "Identify all recipients of the phishing email", "required": True},
+             {"title": "Determine if any users clicked or submitted credentials", "required": True},
+         ]},
+         "containment": {"checklist": [
+             {"title": "Block sender domain/IP at mail gateway", "required": True},
+             {"title": "Purge phishing emails from all mailboxes", "required": True},
+             {"title": "Block malicious URLs at proxy/DNS", "required": True},
+             {"title": "Force password reset for users who clicked", "required": True},
+             {"title": "Revoke active sessions for compromised accounts", "required": True},
+         ]},
+         "eradication": {"checklist": [
+             {"title": "Scan endpoints of users who clicked for malware", "required": True},
+             {"title": "Review OAuth app grants for compromised accounts", "required": True},
+             {"title": "Check for mail forwarding rules added by attacker", "required": True},
+             {"title": "Verify no data exfiltration occurred", "required": False},
+         ]},
+         "recovery": {"checklist": [
+             {"title": "Restore normal email flow", "required": True},
+             {"title": "Re-enable affected user accounts", "required": True},
+             {"title": "Confirm MFA is enabled for all affected users", "required": True},
+         ]},
+         "lessons_learned": {"checklist": [
+             {"title": "Update email filtering rules", "required": True},
+             {"title": "Send targeted security awareness to affected users", "required": True},
+             {"title": "Document campaign TTPs for threat intel", "required": False},
+             {"title": "Review phishing simulation program effectiveness", "required": False},
+         ]},
+     }},
+    {"name": "Brute Force / Credential Attack", "category": "brute_force", "severity_default": "high",
+     "mitre_techniques": ["T1110", "T1078", "T1021"],
+     "phases": {
+         "detection": {"checklist": [
+             {"title": "Confirm brute force pattern (failed login volume, timing)", "required": True},
+             {"title": "Identify source IPs and targeted accounts", "required": True},
+             {"title": "Determine if any accounts were successfully compromised", "required": True},
+             {"title": "Check for credential stuffing (known breached credentials)", "required": False},
+         ]},
+         "containment": {"checklist": [
+             {"title": "Block attacking source IPs", "required": True},
+             {"title": "Lock compromised accounts", "required": True},
+             {"title": "Enable enhanced monitoring on targeted accounts", "required": True},
+             {"title": "Implement temporary rate limiting if not present", "required": False},
+         ]},
+         "eradication": {"checklist": [
+             {"title": "Force password reset for compromised accounts", "required": True},
+             {"title": "Revoke all active sessions and tokens", "required": True},
+             {"title": "Review account activity for unauthorized actions", "required": True},
+             {"title": "Check for persistence mechanisms (SSH keys, API tokens)", "required": True},
+         ]},
+         "recovery": {"checklist": [
+             {"title": "Re-enable accounts with new credentials", "required": True},
+             {"title": "Verify MFA enrollment", "required": True},
+             {"title": "Monitor for continued attack attempts", "required": True},
+         ]},
+         "lessons_learned": {"checklist": [
+             {"title": "Review password policy and account lockout settings", "required": True},
+             {"title": "Evaluate need for additional authentication controls", "required": True},
+             {"title": "Update detection thresholds for brute force alerts", "required": False},
+         ]},
+     }},
+    {"name": "Data Exfiltration", "category": "data_exfil", "severity_default": "critical",
+     "mitre_techniques": ["T1041", "T1048", "T1567"],
+     "phases": {
+         "detection": {"checklist": [
+             {"title": "Identify data exfiltration method (network, cloud, USB)", "required": True},
+             {"title": "Determine scope of data accessed or transferred", "required": True},
+             {"title": "Identify the user/account involved", "required": True},
+             {"title": "Classify sensitivity of exfiltrated data", "required": True},
+         ]},
+         "containment": {"checklist": [
+             {"title": "Block exfiltration channel (IP, domain, cloud service)", "required": True},
+             {"title": "Disable involved user accounts", "required": True},
+             {"title": "Isolate affected endpoints", "required": True},
+             {"title": "Notify legal and compliance teams", "required": True},
+             {"title": "Preserve evidence for potential legal action", "required": True},
+         ]},
+         "eradication": {"checklist": [
+             {"title": "Remove attacker access and persistence", "required": True},
+             {"title": "Revoke all credentials for involved accounts", "required": True},
+             {"title": "Audit data access logs comprehensively", "required": True},
+             {"title": "Identify and close the initial access vector", "required": True},
+         ]},
+         "recovery": {"checklist": [
+             {"title": "Restore normal access controls", "required": True},
+             {"title": "Implement enhanced DLP monitoring", "required": True},
+             {"title": "Verify no ongoing data leakage", "required": True},
+         ]},
+         "lessons_learned": {"checklist": [
+             {"title": "Assess regulatory notification requirements (GDPR, etc.)", "required": True},
+             {"title": "Review and enhance DLP policies", "required": True},
+             {"title": "Document data classification gaps", "required": True},
+             {"title": "Prepare breach notification if required", "required": False},
+         ]},
+     }},
+    {"name": "Insider Threat", "category": "insider_threat", "severity_default": "high",
+     "mitre_techniques": ["T1078", "T1530", "T1213"],
+     "phases": {
+         "detection": {"checklist": [
+             {"title": "Analyze anomalous user behavior indicators", "required": True},
+             {"title": "Review access patterns and data downloads", "required": True},
+             {"title": "Correlate with HR indicators (resignation, PIP, etc.)", "required": False},
+             {"title": "Determine scope of unauthorized access", "required": True},
+         ]},
+         "containment": {"checklist": [
+             {"title": "Coordinate with HR and legal before account changes", "required": True},
+             {"title": "Restrict access to sensitive systems", "required": True},
+             {"title": "Enable enhanced monitoring on the user", "required": True},
+             {"title": "Preserve forensic evidence (email, files, logs)", "required": True},
+         ]},
+         "eradication": {"checklist": [
+             {"title": "Revoke all access and credentials", "required": True},
+             {"title": "Audit all data the user accessed in past 90 days", "required": True},
+             {"title": "Check for data staging or exfiltration", "required": True},
+             {"title": "Review shared access and delegated permissions", "required": True},
+         ]},
+         "recovery": {"checklist": [
+             {"title": "Reassign responsibilities and access", "required": True},
+             {"title": "Rotate shared secrets the user had access to", "required": True},
+             {"title": "Verify no backdoors or persistence left", "required": True},
+         ]},
+         "lessons_learned": {"checklist": [
+             {"title": "Review access control policies (least privilege)", "required": True},
+             {"title": "Enhance UEBA rules and thresholds", "required": True},
+             {"title": "Update offboarding/role-change procedures", "required": False},
+         ]},
+     }},
+    {"name": "Vulnerability Exploitation", "category": "vulnerability", "severity_default": "high",
+     "mitre_techniques": ["T1190", "T1210", "T1068"],
+     "phases": {
+         "detection": {"checklist": [
+             {"title": "Confirm vulnerability being exploited (CVE, details)", "required": True},
+             {"title": "Identify all affected assets", "required": True},
+             {"title": "Determine if exploitation was successful", "required": True},
+             {"title": "Check for post-exploitation activity", "required": True},
+         ]},
+         "containment": {"checklist": [
+             {"title": "Apply virtual patching or WAF rules", "required": True},
+             {"title": "Isolate vulnerable systems if actively exploited", "required": True},
+             {"title": "Block known exploit source IPs", "required": True},
+             {"title": "Notify asset owners", "required": True},
+         ]},
+         "eradication": {"checklist": [
+             {"title": "Apply official vendor patch", "required": True},
+             {"title": "Remove any webshells or backdoors deployed", "required": True},
+             {"title": "Scan for lateral movement from exploited hosts", "required": True},
+             {"title": "Verify patch across all instances", "required": True},
+         ]},
+         "recovery": {"checklist": [
+             {"title": "Restore affected services", "required": True},
+             {"title": "Validate application functionality post-patch", "required": True},
+             {"title": "Re-enable normal traffic flow", "required": True},
+         ]},
+         "lessons_learned": {"checklist": [
+             {"title": "Review patch management SLAs and compliance", "required": True},
+             {"title": "Add vulnerability to scanning profiles", "required": True},
+             {"title": "Update asset inventory if gaps found", "required": False},
+         ]},
+     }},
+    {"name": "Generic Investigation", "category": "generic", "severity_default": "medium",
+     "mitre_techniques": [],
+     "phases": {
+         "detection": {"checklist": [
+             {"title": "Validate and confirm the alert or report", "required": True},
+             {"title": "Gather initial evidence and IOCs", "required": True},
+             {"title": "Determine scope and affected assets", "required": True},
+             {"title": "Assign severity and priority", "required": True},
+         ]},
+         "containment": {"checklist": [
+             {"title": "Implement short-term containment measures", "required": True},
+             {"title": "Notify relevant stakeholders", "required": True},
+             {"title": "Preserve evidence for analysis", "required": False},
+         ]},
+         "eradication": {"checklist": [
+             {"title": "Remove threat artifacts", "required": True},
+             {"title": "Close attack vector", "required": True},
+             {"title": "Verify remediation across environment", "required": True},
+         ]},
+         "recovery": {"checklist": [
+             {"title": "Restore affected systems to normal operation", "required": True},
+             {"title": "Verify service health", "required": True},
+             {"title": "Monitor for recurrence", "required": True},
+         ]},
+         "lessons_learned": {"checklist": [
+             {"title": "Document incident timeline and findings", "required": True},
+             {"title": "Identify process improvements", "required": True},
+             {"title": "Update detection and response procedures", "required": False},
+         ]},
+     }},
+]
+
 
 def seed_defaults(db: Session) -> None:
     active_policy(db)
@@ -50,6 +285,13 @@ def seed_defaults(db: Session) -> None:
         if db.execute(select(Runbook.id).where(Runbook.slug == slug)).first() is None:
             title = slug.replace("-", " ").title()
             db.add(Runbook(slug=slug, title=title, kind="guide", status="published", body=f"# {title}\n\nOperator guide. Edit this runbook to match your procedure.", created_by="system"))
+    for t in INVESTIGATION_TEMPLATES:
+        if db.execute(select(InvestigationTemplate.id).where(InvestigationTemplate.name == t["name"])).first() is None:
+            db.add(InvestigationTemplate(
+                name=t["name"], category=t["category"], description=t["name"],
+                severity_default=t["severity_default"], mitre_techniques=t["mitre_techniques"],
+                phases=t["phases"], created_by="system",
+            ))
     db.flush()
 
 

@@ -45,6 +45,8 @@ const EvidenceVault = lazy(() => import('./pages/EvidenceVault'));
 const ScheduledJobs = lazy(() => import('./pages/ScheduledJobs'));
 const Xdr = lazy(() => import('./pages/DetectionWorkspaces').then(({ Xdr }) => ({ default: Xdr })));
 const RiskAnalytics = lazy(() => import('./pages/DetectionWorkspaces').then(({ RiskAnalytics }) => ({ default: RiskAnalytics })));
+const Investigations = lazy(() => import('./pages/Investigations'));
+const InvestigationWorkspace = lazy(() => import('./pages/InvestigationWorkspace'));
 const Admin = lazy(() => import('./pages/Admin'));
 
 function Guard({ children }: { children: ReactNode }) {
@@ -77,6 +79,8 @@ export default function App() {
           <Route path="soar" element={<Need cap="automation.read"><Automation soar /></Need>} />
           <Route path="risk" element={<Need cap="vulns.read"><RiskAnalytics /></Need>} />
           <Route path="cases" element={<Need cap="cases.read"><Cases /></Need>} />
+          <Route path="investigations" element={<Need cap="cases.read"><Investigations /></Need>} />
+          <Route path="investigations/:id" element={<Need cap="cases.read"><InvestigationWorkspace /></Need>} />
           <Route path="response" element={<Need cap="response.read"><Response /></Need>} />
           <Route path="approvals" element={<Need cap="response.approve"><Approvals /></Need>} />
           <Route path="servers" element={<Need cap="servers.read"><Servers /></Need>} />

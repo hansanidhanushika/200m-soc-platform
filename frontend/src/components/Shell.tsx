@@ -36,6 +36,7 @@ const NAV: { group: string; items: Item[] }[] = [
     { to: '/app/ddos', label: 'DDoS Monitoring', icon: ShieldAlert, cap: 'ddos.read' },
   ] },
   { group: 'INVESTIGATE', items: [
+    { to: '/app/investigations', label: 'Investigations', icon: Target, cap: 'cases.read' },
     { to: '/app/correlation', label: 'Correlation', icon: GitMerge, cap: 'incidents.read' },
     { to: '/app/logs', label: 'Log Search', icon: ScrollText, cap: 'logs.read' },
     { to: '/app/hunting', label: 'Threat Hunting', icon: Radar, cap: 'hunts.read' },
