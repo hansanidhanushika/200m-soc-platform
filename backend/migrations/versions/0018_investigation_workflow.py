@@ -22,8 +22,8 @@ def upgrade() -> None:
         sa.Column('severity_default', sa.String(10), server_default='medium', nullable=False),
         sa.Column('mitre_techniques', sa.JSON, nullable=False),
         sa.Column('phases', sa.JSON, nullable=False),
-        sa.Column('auto_enrich', sa.Boolean, server_default=sa.text('1'), nullable=False),
-        sa.Column('auto_correlate', sa.Boolean, server_default=sa.text('1'), nullable=False),
+        sa.Column('auto_enrich', sa.Boolean, server_default=sa.text('true'), nullable=False),
+        sa.Column('auto_correlate', sa.Boolean, server_default=sa.text('true'), nullable=False),
         sa.Column('created_by', sa.String(160), server_default='', nullable=False),
         sa.Column('created_at', sa.DateTime, nullable=False),
         sa.Column('updated_at', sa.DateTime, nullable=False),
@@ -37,7 +37,7 @@ def upgrade() -> None:
         sa.Column('phase', sa.String(30), nullable=False),
         sa.Column('title', sa.String(300), nullable=False),
         sa.Column('description', sa.Text, server_default='', nullable=False),
-        sa.Column('required', sa.Boolean, server_default=sa.text('1'), nullable=False),
+        sa.Column('required', sa.Boolean, server_default=sa.text('true'), nullable=False),
         sa.Column('status', sa.String(20), server_default='pending', nullable=False),
         sa.Column('assignee_id', sa.String(36), sa.ForeignKey('users.id'), nullable=True),
         sa.Column('position', sa.Integer, server_default='0', nullable=False),
@@ -49,7 +49,7 @@ def upgrade() -> None:
     op.create_index('ix_investigation_checklist_case_id', 'investigation_checklist', ['case_id'])
 
     with op.batch_alter_table('cases') as batch_op:
-        batch_op.add_column(sa.Column('is_investigation', sa.Boolean, server_default=sa.text('0'), nullable=False))
+        batch_op.add_column(sa.Column('is_investigation', sa.Boolean, server_default=sa.text('false'), nullable=False))
         batch_op.add_column(sa.Column('investigation_phase', sa.String(30), server_default='', nullable=False))
         batch_op.add_column(sa.Column('investigation_template_id', sa.String(36), nullable=True))
         batch_op.add_column(sa.Column('investigation_started_at', sa.DateTime, nullable=True))

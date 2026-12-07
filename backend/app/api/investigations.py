@@ -183,7 +183,7 @@ def advance_phase(cid: str, body: PhaseIn, p: Principal = Depends(require("cases
         new_phase = svc.advance_phase(db, case, p.label, force=body.force)
     except ValueError as e:
         raise HTTPException(400, str(e)) from e
-    audit.record(db, "investigation.phase_advance", actor=p.label, actor_id=p.user.id, resource_type="case", resource_id=case.id, ip=p.ip, detail={"phase": new_phase})
+    audit.record(db, "investigation.phase_advance", actor=p.label, actor_id=p.user.id, resource_type="case", resource_id=case.id, ip=p.ip, meta={"phase": new_phase})
     return investigation_out(case)
 
 
