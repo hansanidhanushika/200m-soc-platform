@@ -39,7 +39,7 @@ class Principal:
 
     @property
     def label(self) -> str:
-        return self.user.email
+        return self.user.name or self.user.email
 
     @property
     def is_superadmin(self) -> bool:
