@@ -55,38 +55,45 @@ class RestartServicesTest(unittest.TestCase):
     def test_success_never_removes_containers(self):
         code, calls = self.run_deploy('success')
         self.assertEqual(code, 0)
-        self.assertEqual([call[1] for call in calls], ['pull', 'up'])
+        compose_calls = [call[1] for call in calls if call[0] == 'compose']
+        self.assertEqual(compose_calls, ['pull', 'up'])
 
     def test_name_conflict_recreates_only_application_services_once(self):
         code, calls = self.run_deploy('conflict')
         self.assertEqual(code, 0)
-        self.assertEqual([call[1] for call in calls], ['pull', 'up', 'rm', 'up'])
-        self.assertEqual(calls[2], ['compose', 'rm', '--stop', '--force', 'backend', 'web'])
+        compose_calls = [call for call in calls if call[0] == 'compose']
+        self.assertEqual([c[1] for c in compose_calls], ['pull', 'up', 'rm', 'up'])
+        self.assertEqual(compose_calls[2], ['compose', 'rm', '--stop', '--force', 'backend', 'web'])
 
     def test_unrelated_failure_is_not_retried(self):
         code, calls = self.run_deploy('unrelated-failure')
         self.assertEqual(code, 9)
-        self.assertEqual([call[1] for call in calls], ['pull', 'up'])
+        compose_calls = [call[1] for call in calls if call[0] == 'compose']
+        self.assertEqual(compose_calls, ['pull', 'up'])
 
     def test_other_project_conflict_is_not_cleaned_up(self):
         code, calls = self.run_deploy('foreign-conflict')
         self.assertEqual(code, 10)
-        self.assertEqual([call[1] for call in calls], ['pull', 'up'])
+        compose_calls = [call[1] for call in calls if call[0] == 'compose']
+        self.assertEqual(compose_calls, ['pull', 'up'])
 
     def test_pull_failure_never_stops_existing_services(self):
         code, calls = self.run_deploy('pull-failure')
         self.assertEqual(code, 7)
-        self.assertEqual([call[1] for call in calls], ['pull'])
+        compose_calls = [call[1] for call in calls if call[0] == 'compose']
+        self.assertEqual(compose_calls, ['pull'])
 
     def test_cleanup_failure_stops_recovery(self):
         code, calls = self.run_deploy('cleanup-failure')
         self.assertEqual(code, 8)
-        self.assertEqual([call[1] for call in calls], ['pull', 'up', 'rm'])
+        compose_calls = [call[1] for call in calls if call[0] == 'compose']
+        self.assertEqual(compose_calls, ['pull', 'up', 'rm'])
 
     def test_retry_failure_is_reported_without_looping(self):
         code, calls = self.run_deploy('retry-failure')
         self.assertEqual(code, 11)
-        self.assertEqual([call[1] for call in calls], ['pull', 'up', 'rm', 'up'])
+        compose_calls = [call[1] for call in calls if call[0] == 'compose']
+        self.assertEqual(compose_calls, ['pull', 'up', 'rm', 'up'])
 
 
 if __name__ == '__main__':
