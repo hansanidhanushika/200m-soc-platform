@@ -25,8 +25,8 @@ def upgrade() -> None:
         sa.Column('auto_enrich', sa.Boolean, server_default=sa.text('true'), nullable=False),
         sa.Column('auto_correlate', sa.Boolean, server_default=sa.text('true'), nullable=False),
         sa.Column('created_by', sa.String(160), server_default='', nullable=False),
-        sa.Column('created_at', sa.DateTime, nullable=False),
-        sa.Column('updated_at', sa.DateTime, nullable=False),
+        sa.Column('created_at', sa.DateTime(timezone=True), nullable=False),
+        sa.Column('updated_at', sa.DateTime(timezone=True), nullable=False),
     )
     op.create_index('ix_investigation_templates_category', 'investigation_templates', ['category'])
 
@@ -41,7 +41,7 @@ def upgrade() -> None:
         sa.Column('status', sa.String(20), server_default='pending', nullable=False),
         sa.Column('assignee_id', sa.String(36), sa.ForeignKey('users.id'), nullable=True),
         sa.Column('position', sa.Integer, server_default='0', nullable=False),
-        sa.Column('completed_at', sa.DateTime, nullable=True),
+        sa.Column('completed_at', sa.DateTime(timezone=True), nullable=True),
         sa.Column('completed_by', sa.String(160), server_default='', nullable=False),
         sa.Column('evidence_ids', sa.JSON, nullable=False),
         sa.Column('notes', sa.Text, server_default='', nullable=False),
@@ -52,7 +52,7 @@ def upgrade() -> None:
         batch_op.add_column(sa.Column('is_investigation', sa.Boolean, server_default=sa.text('false'), nullable=False))
         batch_op.add_column(sa.Column('investigation_phase', sa.String(30), server_default='', nullable=False))
         batch_op.add_column(sa.Column('investigation_template_id', sa.String(36), nullable=True))
-        batch_op.add_column(sa.Column('investigation_started_at', sa.DateTime, nullable=True))
+        batch_op.add_column(sa.Column('investigation_started_at', sa.DateTime(timezone=True), nullable=True))
         batch_op.add_column(sa.Column('investigation_summary', sa.Text, server_default='', nullable=False))
         batch_op.create_index('ix_cases_is_investigation', ['is_investigation'])
 
