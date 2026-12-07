@@ -10,7 +10,7 @@ import { REFRESH_MS } from '../lib/refresh';
 
 const TABS = [
   ['users', 'Users', 'admin.users'], ['permissions', 'Permissions', 'admin.users'], ['audit', 'Audit log', 'admin.audit'], ['sla', 'SLA', 'admin.settings'],
-  ['retention', 'Retention & settings', 'admin.settings'], ['health', 'Health & backups', 'admin.settings'], ['tokens', 'API tokens', 'admin.tokens'],
+  ['retention', 'Retention & settings', 'admin.settings'], ['categories', 'Monitor categories', 'admin.settings'], ['health', 'Health & backups', 'admin.settings'], ['tokens', 'API tokens', 'admin.tokens'],
   ['ai', 'AI Provider', 'copilot.write'],
 ] as const;
 
@@ -27,6 +27,7 @@ export default function Admin() {
       {tab === 'audit' && <Audit />}
       {tab === 'sla' && <Sla />}
       {tab === 'retention' && <Retention />}
+      {tab === 'categories' && <MonitorCategories />}
       {tab === 'health' && <Health />}
       {tab === 'tokens' && <Tokens />}
       {tab === 'ai' && <AiProvider />}
@@ -511,6 +512,43 @@ function Sla() {
       {save.error && <ErrorBox error={save.error} />}
       <h3 style={{ marginTop: 18 }}>History</h3>
       <div className="table-wrap"><table><thead><tr><th>Version</th><th>Effective</th><th>By</th><th>Note</th><th /></tr></thead><tbody>{q.data.history.map((h: any) => <tr key={h.version}><td>v{h.version}</td><td>{when(h.effective_from)}</td><td>{h.created_by}</td><td className="wrap">{h.note}</td><td>{h.active && 'Active'}</td></tr>)}</tbody></table></div>
+    </>
+  );
+}
+
+function MonitorCategories() {
+  const q = useQuery({ queryKey: ['uptime-categories'], queryFn: () => get<string[]>('/api/admin/uptime-categories') });
+  const [draft, setDraft] = useState<string[] | null>(null);
+  const cats = draft ?? q.data ?? [];
+  const save = useAct(() => put('/api/admin/uptime-categories', { categories: cats }), ['uptime-categories'], 'Categories saved', () => setDraft(null));
+  const add = () => { setDraft([...cats, '']); };
+  const remove = (i: number) => { const next = cats.filter((_, j) => j !== i); setDraft(next); };
+  const update = (i: number, v: string) => { const next = [...cats]; next[i] = v; setDraft(next); };
+  const move = (i: number, dir: -1 | 1) => { const next = [...cats]; [next[i], next[i + dir]] = [next[i + dir], next[i]]; setDraft(next); };
+  const dirty = draft !== null;
+  return (
+    <>
+      <p style={{ color: 'var(--muted)' }}>Define the category labels available when creating or editing uptime monitors. Monitors assigned to a deleted category keep their label until edited.</p>
+      {q.isLoading ? <Loading /> : q.error ? <ErrorBox error={q.error} /> : (
+        <div className="table-wrap"><table><thead><tr><th style={{ width: 40 }}>#</th><th>Label</th><th style={{ width: 140 }}>Order</th><th style={{ width: 60 }} /></tr></thead>
+          <tbody>{cats.map((c, i) => (
+            <tr key={i}>
+              <td style={{ color: 'var(--muted)' }}>{i + 1}</td>
+              <td><input type="text" value={c} placeholder="Category name" maxLength={50} aria-label={`Category ${i + 1}`} style={{ background: 'transparent', border: 'none', color: 'inherit', width: '100%', padding: '4px 0' }} onChange={(e) => update(i, e.target.value)} /></td>
+              <td>
+                <button className="btn small" disabled={i === 0} onClick={() => move(i, -1)} title="Move up" aria-label="Move up">&uarr;</button>{' '}
+                <button className="btn small" disabled={i === cats.length - 1} onClick={() => move(i, 1)} title="Move down" aria-label="Move down">&darr;</button>
+              </td>
+              <td><button className="btn small danger" onClick={() => remove(i)} title="Remove" aria-label="Remove">&times;</button></td>
+            </tr>
+          ))}</tbody></table></div>
+      )}
+      {save.error && <ErrorBox error={save.error} />}
+      <div className="row" style={{ marginTop: 10 }}>
+        <button className="btn small" onClick={add}>+ Add category</button>
+        <button className="btn primary" disabled={!dirty || save.isPending || cats.some(c => !c.trim())} onClick={() => save.mutate(undefined)}>Save categories</button>
+        {dirty && <button className="btn" onClick={() => setDraft(null)}>Cancel</button>}
+      </div>
     </>
   );
 }

@@ -23,6 +23,7 @@ DEFAULTS: dict[str, Any] = {
     "outbox_retention_days": 3,
     "approval_window_minutes": 240,
     "severity_labels": {"info": "Info", "low": "Low", "medium": "Medium", "high": "High", "critical": "Critical"},
+    "uptime_categories": ["Production", "Security", "Monitoring", "Management"],
 }
 
 

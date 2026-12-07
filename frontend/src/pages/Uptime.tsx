@@ -49,9 +49,7 @@ function getSeverity(m: Monitor): Severity {
   return 'low';
 }
 
-const CATEGORY_ORDER = ['Production', 'Security', 'Monitoring', 'Management', 'Uncategorized'];
-
-function groupByCategory(monitors: Monitor[]): { category: string; monitors: Monitor[] }[] {
+function groupByCategory(monitors: Monitor[], order: string[]): { category: string; monitors: Monitor[] }[] {
   const groups = new Map<string, Monitor[]>();
   for (const m of monitors) {
     const cat = m.category || 'Uncategorized';
@@ -60,8 +58,8 @@ function groupByCategory(monitors: Monitor[]): { category: string; monitors: Mon
   }
   return [...groups.entries()]
     .sort(([a], [b]) => {
-      const ai = CATEGORY_ORDER.indexOf(a);
-      const bi = CATEGORY_ORDER.indexOf(b);
+      const ai = order.indexOf(a);
+      const bi = order.indexOf(b);
       return (ai === -1 ? 999 : ai) - (bi === -1 ? 999 : bi);
     })
     .map(([category, monitors]) => ({ category, monitors }));
@@ -351,9 +349,11 @@ export default function Uptime() {
     queryFn: () => get<PagedMonitors>('/api/uptime/monitors', { status: filter || undefined, q: search || undefined, limit: 200 }),
     refetchInterval: REFRESH_MS,
   });
+  const categoriesQ = useQuery({ queryKey: ['uptime-categories'], queryFn: () => get<string[]>('/api/uptime/categories') });
+  const categoryOrder = useMemo(() => [...(categoriesQ.data ?? []), 'Uncategorized'], [categoriesQ.data]);
 
   const rows = useMemo(() => monitorsQ.data?.items ?? [], [monitorsQ.data]);
-  const grouped = useMemo(() => groupByCategory(rows), [rows]);
+  const grouped = useMemo(() => groupByCategory(rows, categoryOrder), [rows, categoryOrder]);
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const toggleCat = (cat: string) => setCollapsed((c) => ({ ...c, [cat]: !c[cat] }));
   const selMonitor = sel ? rows.find((m) => m.id === sel) : null;
@@ -505,8 +505,8 @@ export default function Uptime() {
         </div>
       )}
 
-      {selMonitor && <MonitorDrawer monitor={selMonitor} onClose={() => setSel(null)} />}
-      {showCreate && <CreateMonitorDrawer onClose={() => setShowCreate(false)} />}
+      {selMonitor && <MonitorDrawer monitor={selMonitor} categories={categoryOrder} onClose={() => setSel(null)} />}
+      {showCreate && <CreateMonitorDrawer categories={categoryOrder} onClose={() => setShowCreate(false)} />}
     </>
   );
 }
@@ -519,7 +519,7 @@ type EditState = {
   enabled: boolean; tags: string;
 };
 
-function MonitorDrawer({ monitor: m, onClose }: { monitor: Monitor; onClose: () => void }) {
+function MonitorDrawer({ monitor: m, categories, onClose }: { monitor: Monitor; categories: string[]; onClose: () => void }) {
   const meta = STATUS_META[m.status] ?? STATUS_META.unknown;
   const pct = uptimePercent(m);
   const qc = useQueryClient();
@@ -658,7 +658,7 @@ function MonitorDrawer({ monitor: m, onClose }: { monitor: Monitor; onClose: () 
           <label>URL<input type="url" value={form.url} onChange={(e) => set('url', e.target.value)} /></label>
           <label>Category
             <select value={form.category} onChange={(e) => set('category', e.target.value)}>
-              {CATEGORY_ORDER.map((c) => <option key={c} value={c}>{c}</option>)}
+              {categories.map((c) => <option key={c} value={c}>{c}</option>)}
             </select>
           </label>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
@@ -756,7 +756,7 @@ const CREATE_DEFAULTS: CreateForm = {
   fail_threshold: 2, enabled: true, tags: '',
 };
 
-function CreateMonitorDrawer({ onClose }: { onClose: () => void }) {
+function CreateMonitorDrawer({ categories, onClose }: { categories: string[]; onClose: () => void }) {
   const qc = useQueryClient();
   const [form, setForm] = useState<CreateForm>(CREATE_DEFAULTS);
 
@@ -788,7 +788,7 @@ function CreateMonitorDrawer({ onClose }: { onClose: () => void }) {
         <label>URL<input type="url" value={form.url} onChange={(e) => set('url', e.target.value)} placeholder="https://example.com" /></label>
         <label>Category
           <select value={form.category} onChange={(e) => set('category', e.target.value)}>
-            {CATEGORY_ORDER.map((c) => <option key={c} value={c}>{c}</option>)}
+            {categories.map((c) => <option key={c} value={c}>{c}</option>)}
           </select>
         </label>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>

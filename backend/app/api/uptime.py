@@ -59,6 +59,11 @@ def check_out(c: UptimeCheck) -> dict[str, Any]:
     }
 
 
+@router.get("/categories")
+def get_categories(p: Principal = Depends(require("uptime.read")), db: Session = Depends(get_db)) -> list[str]:
+    return get_setting(db, "uptime_categories")
+
+
 @router.get("/summary")
 def summary(p: Principal = Depends(require("uptime.read")), db: Session = Depends(get_db)) -> dict[str, Any]:
     base = select(UptimeMonitor).where(p.scope(UptimeMonitor.client_id))
