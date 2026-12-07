@@ -519,7 +519,7 @@ input:is([type=checkbox], [type=radio]) { accent-color: var(--accent); }
 
 .copilot-panel {
   position: fixed; top: 52px; right: 24px; z-index: 999;
-  width: 420px; max-height: calc(100vh - 80px);
+  width: 520px; max-height: calc(100vh - 80px);
   display: flex; flex-direction: column;
   border: 1px solid var(--border); border-radius: 8px 20px 8px 20px;
   background: var(--bg); color: var(--ink);
@@ -558,7 +558,7 @@ input:is([type=checkbox], [type=radio]) { accent-color: var(--accent); }
 
 .copilot-body {
   flex: 1 1 0; overflow-y: auto; padding: 16px;
-  min-height: 200px; max-height: calc(100vh - 320px);
+  min-height: 300px; max-height: calc(100vh - 280px);
 }
 
 .copilot-welcome { text-align: center; padding: 20px 10px; }
