@@ -1,8 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, ArrowUpRight, CheckCircle2, Clock, Edit3, ExternalLink, Globe, Pause, Plus, Save, Wifi, X, XCircle } from 'lucide-react';
+import { AlertTriangle, ArrowUpRight, CheckCircle2, Clock, Edit3, ExternalLink, Globe, Pause, Plus, Save, Trash2, Wifi, X, XCircle } from 'lucide-react';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { Drawer, Empty, ErrorBox, Loading, PageHead, SearchBox } from '../components/ui';
-import { get, patch as apiPatch, post } from '../lib/api';
+import { del, get, patch as apiPatch, post } from '../lib/api';
 import { ago, SEVERITIES } from '../lib/format';
 import { REFRESH_MS } from '../lib/refresh';
 
@@ -13,7 +13,7 @@ type Monitor = {
   enabled: boolean; status: 'up' | 'down' | 'degraded' | 'unknown';
   last_checked_at: string | null; last_status_change: string | null;
   consecutive_failures: number; fail_threshold: number;
-  client_id: string | null; created_by: string | null;
+  client_id: string | null; created_by: string | null; created_by_name: string | null;
   created_at: string; updated_at: string;
 };
 type Check = { id: string; monitor_id: string; status: string; status_code: number | null; response_time_ms: number | null; error: string | null; checked_at: string };
@@ -478,6 +478,7 @@ function MonitorDrawer({ monitor: m, onClose }: { monitor: Monitor; onClose: () 
   const pct = uptimePercent(m);
   const qc = useQueryClient();
   const [editing, setEditing] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [form, setForm] = useState<EditState>({
     name: m.name, url: m.url, method: m.method,
     timeout_seconds: m.timeout_seconds, expected_status: m.expected_status,
@@ -498,6 +499,15 @@ function MonitorDrawer({ monitor: m, onClose }: { monitor: Monitor; onClose: () 
       qc.invalidateQueries({ queryKey: ['uptime-monitor', m.id] });
       qc.invalidateQueries({ queryKey: ['uptime-summary'] });
       setEditing(false);
+    },
+  });
+
+  const deleteMut = useMutation({
+    mutationFn: () => del(`/api/uptime/monitors/${m.id}`),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['uptime-monitors'] });
+      qc.invalidateQueries({ queryKey: ['uptime-summary'] });
+      onClose();
     },
   });
 
@@ -542,9 +552,14 @@ function MonitorDrawer({ monitor: m, onClose }: { monitor: Monitor; onClose: () 
             ) : null; })()}
             <span style={{ fontSize: 11, color: 'var(--muted)' }}>for {durationSince(m.last_status_change)}</span>
             {!editing && (
-              <button className="btn small" onClick={startEdit} style={{ marginLeft: 'auto' }}>
-                <Edit3 size={13} /> Edit
-              </button>
+              <div style={{ display: 'flex', gap: 6, marginLeft: 'auto' }}>
+                <button className="btn small" onClick={startEdit}>
+                  <Edit3 size={13} /> Edit
+                </button>
+                <button className="btn small" onClick={() => setConfirmDelete(true)} style={{ color: 'var(--bad)' }}>
+                  <Trash2 size={13} />
+                </button>
+              </div>
             )}
           </div>
           <a href={m.url} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--accent)', display: 'flex', alignItems: 'center', gap: 4, fontSize: 13, fontFamily: 'var(--font-mono)', wordBreak: 'break-all' }}>
@@ -654,8 +669,23 @@ function MonitorDrawer({ monitor: m, onClose }: { monitor: Monitor; onClose: () 
         <dt>Status since</dt><dd>{m.last_status_change ? new Date(m.last_status_change).toLocaleString() : 'Never'}</dd>
         <dt>Created</dt><dd>{ago(m.created_at)}</dd>
         <dt>Updated</dt><dd>{ago(m.updated_at)}</dd>
-        {m.created_by && <><dt>Created by</dt><dd>{m.created_by}</dd></>}
+        {m.created_by && <><dt>Created by</dt><dd>{m.created_by_name || m.created_by}</dd></>}
       </dl>
+
+      {confirmDelete && (
+        <div style={{ marginTop: 16, padding: 14, background: 'var(--bad-bg)', borderRadius: 8, border: '1px solid var(--bad)' }}>
+          <strong style={{ color: 'var(--bad)', fontSize: 13 }}>Delete "{m.name}"?</strong>
+          <p style={{ fontSize: 12, color: 'var(--muted)', margin: '6px 0 10px' }}>This will permanently remove this monitor and all its check history. This action cannot be undone.</p>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button className="btn small" onClick={() => deleteMut.mutate()} disabled={deleteMut.isPending}
+              style={{ background: 'var(--bad)', color: '#fff', border: 'none' }}>
+              <Trash2 size={13} /> {deleteMut.isPending ? 'Deleting…' : 'Delete'}
+            </button>
+            <button className="btn small" onClick={() => setConfirmDelete(false)} disabled={deleteMut.isPending}>Cancel</button>
+          </div>
+          {deleteMut.isError && <div style={{ color: 'var(--bad)', fontSize: 12, marginTop: 8 }}>Failed: {String((deleteMut.error as Error)?.message ?? deleteMut.error)}</div>}
+        </div>
+      )}
     </Drawer>
   );
 }

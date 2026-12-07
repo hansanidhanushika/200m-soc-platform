@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from .. import audit
 from ..db import get_db
 from ..deps import Principal, require, scoped_get
-from ..models import UptimeCheck, UptimeDay, UptimeMonitor, utcnow
+from ..models import User, UptimeCheck, UptimeDay, UptimeMonitor, utcnow
 from ..ratelimit import limiter
 from ..services import uptime
 from ..services.settings_svc import get_setting
@@ -20,8 +20,22 @@ from .common import iso, page_out, paginate
 router = APIRouter(prefix="/api/uptime", tags=["uptime"])
 
 
-def monitor_out(m: UptimeMonitor) -> dict[str, Any]:
-    return {
+def _resolve_creators(db: Session, created_by_values: set[str]) -> dict[str, str]:
+    if not created_by_values:
+        return {}
+    users = db.execute(
+        select(User.id, User.email, User.name).where(User.id.in_(created_by_values) | User.email.in_(created_by_values))
+    ).all()
+    result: dict[str, str] = {}
+    for uid, email, name in users:
+        display = name or email
+        result[uid] = display
+        result[email] = display
+    return result
+
+
+def monitor_out(m: UptimeMonitor, creator_names: dict[str, str] | None = None) -> dict[str, Any]:
+    d = {
         "id": m.id, "name": m.name, "url": m.url, "method": m.method,
         "interval_seconds": m.interval_seconds, "timeout_seconds": m.timeout_seconds,
         "expected_status": m.expected_status, "headers": m.headers,
@@ -32,6 +46,9 @@ def monitor_out(m: UptimeMonitor) -> dict[str, Any]:
         "client_id": m.client_id, "created_by": m.created_by,
         "created_at": iso(m.created_at), "updated_at": iso(m.updated_at),
     }
+    if creator_names and m.created_by:
+        d["created_by_name"] = creator_names.get(m.created_by)
+    return d
 
 
 def check_out(c: UptimeCheck) -> dict[str, Any]:
@@ -76,7 +93,8 @@ def list_monitors(
     if q:
         qy = qy.where(UptimeMonitor.name.icontains(q, autoescape=True) | UptimeMonitor.url.icontains(q, autoescape=True))
     rows, total = paginate(db, qy.order_by(UptimeMonitor.name, UptimeMonitor.id), page, limit)
-    return page_out([monitor_out(m) for m in rows], total, page, limit)
+    names = _resolve_creators(db, {m.created_by for m in rows if m.created_by})
+    return page_out([monitor_out(m, names) for m in rows], total, page, limit)
 
 
 class MonitorIn(BaseModel):
@@ -128,7 +146,8 @@ def create_monitor(body: MonitorIn, p: Principal = Depends(require("uptime.write
 @router.get("/monitors/{mid}")
 def get_monitor(mid: str, p: Principal = Depends(require("uptime.read")), db: Session = Depends(get_db), include_checks: bool = True) -> dict[str, Any]:
     m = scoped_get(db, UptimeMonitor, mid, p)
-    d = monitor_out(m)
+    names = _resolve_creators(db, {m.created_by} if m.created_by else set())
+    d = monitor_out(m, names)
     d["check_retention_days"] = get_setting(db, "uptime_check_retention_days")
     d["summary_retention_days"] = get_setting(db, "uptime_summary_retention_days")
     if not include_checks:
