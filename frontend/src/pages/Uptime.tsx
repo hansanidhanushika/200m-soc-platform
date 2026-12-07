@@ -568,6 +568,21 @@ function MonitorDrawer({ monitor: m, onClose }: { monitor: Monitor; onClose: () 
         </div>
       </div>
 
+      {confirmDelete && (
+        <div style={{ marginBottom: 16, padding: 14, background: 'var(--bad-bg)', borderRadius: 8, border: '1px solid var(--bad)' }}>
+          <strong style={{ color: 'var(--bad)', fontSize: 13 }}>Delete "{m.name}"?</strong>
+          <p style={{ fontSize: 12, color: 'var(--muted)', margin: '6px 0 10px' }}>This will permanently remove this monitor and all its check history. This action cannot be undone.</p>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button className="btn small" onClick={() => deleteMut.mutate()} disabled={deleteMut.isPending}
+              style={{ background: 'var(--bad)', color: '#fff', border: 'none' }}>
+              <Trash2 size={13} /> {deleteMut.isPending ? 'Deleting…' : 'Delete'}
+            </button>
+            <button className="btn small" onClick={() => setConfirmDelete(false)} disabled={deleteMut.isPending}>Cancel</button>
+          </div>
+          {deleteMut.isError && <div style={{ color: 'var(--bad)', fontSize: 12, marginTop: 8 }}>Failed: {String((deleteMut.error as Error)?.message ?? deleteMut.error)}</div>}
+        </div>
+      )}
+
       {/* 24h stats strip */}
       {checks.length > 0 && (
         <div className="uptime-drawer-stats" style={{ marginBottom: 16 }}>
@@ -672,20 +687,6 @@ function MonitorDrawer({ monitor: m, onClose }: { monitor: Monitor; onClose: () 
         {m.created_by && <><dt>Created by</dt><dd>{m.created_by_name || m.created_by}</dd></>}
       </dl>
 
-      {confirmDelete && (
-        <div style={{ marginTop: 16, padding: 14, background: 'var(--bad-bg)', borderRadius: 8, border: '1px solid var(--bad)' }}>
-          <strong style={{ color: 'var(--bad)', fontSize: 13 }}>Delete "{m.name}"?</strong>
-          <p style={{ fontSize: 12, color: 'var(--muted)', margin: '6px 0 10px' }}>This will permanently remove this monitor and all its check history. This action cannot be undone.</p>
-          <div style={{ display: 'flex', gap: 8 }}>
-            <button className="btn small" onClick={() => deleteMut.mutate()} disabled={deleteMut.isPending}
-              style={{ background: 'var(--bad)', color: '#fff', border: 'none' }}>
-              <Trash2 size={13} /> {deleteMut.isPending ? 'Deleting…' : 'Delete'}
-            </button>
-            <button className="btn small" onClick={() => setConfirmDelete(false)} disabled={deleteMut.isPending}>Cancel</button>
-          </div>
-          {deleteMut.isError && <div style={{ color: 'var(--bad)', fontSize: 12, marginTop: 8 }}>Failed: {String((deleteMut.error as Error)?.message ?? deleteMut.error)}</div>}
-        </div>
-      )}
     </Drawer>
   );
 }
