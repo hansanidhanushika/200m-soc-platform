@@ -506,29 +506,32 @@ input:is([type=checkbox], [type=radio]) { accent-color: var(--accent); }
 
 /* ── AI Copilot Chat ───────────────────────────────────── */
 .copilot-fab {
-  position: fixed; bottom: 24px; right: 24px; z-index: 1000;
-  display: flex; align-items: center; gap: 6px;
-  padding: 12px 16px; border: 1px solid var(--accent);
-  border-radius: 10px 24px 10px 24px; background: var(--accent); color: var(--accent-ink);
-  font-size: 13px; font-weight: 600; cursor: pointer;
-  box-shadow: 0 4px 20px rgba(0,0,0,.25), 0 0 0 1px rgba(255,255,255,.1);
-  transition: transform .2s, box-shadow .2s, background .2s;
+  position: relative; z-index: 1000;
+  display: flex; align-items: center; gap: 5px;
+  padding: 6px 10px; border: 1px solid var(--border);
+  border-radius: 4px 14px 4px 14px; background: var(--accent); color: var(--accent-ink);
+  font-size: 12px; font-weight: 600; cursor: pointer;
+  transition: background .2s, border-color .2s;
 }
-.copilot-fab:hover { transform: translateY(-2px); box-shadow: 0 6px 28px rgba(0,0,0,.35); }
-.copilot-fab.open { padding: 10px; border-radius: 50%; }
+.copilot-fab:hover { background: var(--accent-hover, var(--accent)); border-color: var(--accent); }
+.copilot-fab.open { padding: 6px 8px; border-radius: 4px 14px 4px 14px; }
 .copilot-fab-label { letter-spacing: .02em; }
 
 .copilot-panel {
-  position: fixed; bottom: 80px; right: 24px; z-index: 999;
-  width: 420px; max-height: calc(100vh - 120px);
+  position: fixed; top: 52px; right: 24px; z-index: 999;
+  width: 420px; max-height: calc(100vh - 80px);
   display: flex; flex-direction: column;
   border: 1px solid var(--border); border-radius: 8px 20px 8px 20px;
   background: var(--bg); color: var(--ink);
   box-shadow: 0 8px 40px rgba(0,0,0,.3), 0 0 0 1px rgba(255,255,255,.05);
-  animation: copilot-slide-up .25s ease-out;
+  animation: copilot-slide-down .25s ease-out;
 }
 @keyframes copilot-slide-up {
   from { opacity: 0; transform: translateY(16px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes copilot-slide-down {
+  from { opacity: 0; transform: translateY(-12px); }
   to { opacity: 1; transform: translateY(0); }
 }
 
@@ -661,8 +664,8 @@ input:is([type=checkbox], [type=radio]) { accent-color: var(--accent); }
 .copilot-md strong { font-weight: 600; }
 
 @media (max-width: 500px) {
-  .copilot-panel { right: 8px; left: 8px; width: auto; bottom: 72px; }
-  .copilot-fab { bottom: 16px; right: 16px; }
+  .copilot-panel { right: 8px; left: 8px; width: auto; top: 52px; }
+  .copilot-fab-label { display: none; }
 }
 
 /* ───────── Investigation Workspace ───────── */
