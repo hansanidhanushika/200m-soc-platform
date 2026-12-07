@@ -1120,6 +1120,7 @@ class UptimeMonitor(Base):
     name: Mapped[str] = mapped_column(String(200))
     url: Mapped[str] = mapped_column(String(2000))
     method: Mapped[str] = mapped_column(String(10), default="HEAD")
+    category: Mapped[str] = mapped_column(String(50), default="Uncategorized")
     interval_seconds: Mapped[int] = mapped_column(Integer, default=60)
     timeout_seconds: Mapped[int] = mapped_column(Integer, default=10)
     expected_status: Mapped[int] = mapped_column(Integer, default=200)

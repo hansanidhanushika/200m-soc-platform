@@ -36,7 +36,7 @@ def _resolve_creators(db: Session, created_by_values: set[str]) -> dict[str, str
 
 def monitor_out(m: UptimeMonitor, creator_names: dict[str, str] | None = None) -> dict[str, Any]:
     d = {
-        "id": m.id, "name": m.name, "url": m.url, "method": m.method,
+        "id": m.id, "name": m.name, "url": m.url, "method": m.method, "category": m.category,
         "interval_seconds": m.interval_seconds, "timeout_seconds": m.timeout_seconds,
         "expected_status": m.expected_status, "headers": m.headers,
         "tags": m.tags, "notify_channels": m.notify_channels,
@@ -80,7 +80,7 @@ def summary(p: Principal = Depends(require("uptime.read")), db: Session = Depend
 @router.get("/monitors")
 def list_monitors(
     p: Principal = Depends(require("uptime.read")), db: Session = Depends(get_db),
-    status: str | None = None, tag: str | None = None, client_id: str | None = None,
+    status: str | None = None, tag: str | None = None, category: str | None = None, client_id: str | None = None,
     q: str | None = Query(default=None, max_length=200), page: int = 1, limit: int = 50,
 ) -> dict[str, Any]:
     qy = select(UptimeMonitor).where(p.scope(UptimeMonitor.client_id))
@@ -88,6 +88,8 @@ def list_monitors(
         qy = qy.where(UptimeMonitor.status == status)
     if tag:
         qy = qy.where(UptimeMonitor.tags.contains([tag]))
+    if category:
+        qy = qy.where(UptimeMonitor.category == category)
     if client_id:
         qy = qy.where(UptimeMonitor.client_id == client_id)
     if q:
@@ -102,6 +104,7 @@ class MonitorIn(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     url: str = Field(min_length=8, max_length=2000)
     method: Literal["HEAD", "GET"] = "HEAD"
+    category: str = Field(default="Uncategorized", max_length=50)
     timeout_seconds: int = Field(default=10, ge=1, le=30)
     expected_status: int = Field(default=200, ge=100, le=599)
     headers: dict[str, str] = Field(default_factory=dict)
@@ -132,7 +135,8 @@ def create_monitor(body: MonitorIn, p: Principal = Depends(require("uptime.write
     if p.client_ids is not None and not p.can_see_client(body.client_id):
         raise HTTPException(403, "client not permitted")
     m = UptimeMonitor(
-        name=body.name, url=body.url, method=body.method, timeout_seconds=body.timeout_seconds,
+        name=body.name, url=body.url, method=body.method, category=body.category,
+        timeout_seconds=body.timeout_seconds,
         expected_status=body.expected_status, headers=body.headers, tags=body.tags,
         notify_channels=body.notify_channels, enabled=body.enabled, fail_threshold=body.fail_threshold,
         client_id=body.client_id, created_by=p.label,
@@ -165,6 +169,7 @@ class MonitorPatch(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=200)
     url: str | None = Field(default=None, min_length=8, max_length=2000)
     method: Literal["HEAD", "GET"] | None = None
+    category: str | None = Field(default=None, max_length=50)
     timeout_seconds: int | None = Field(default=None, ge=1, le=30)
     expected_status: int | None = Field(default=None, ge=100, le=599)
     headers: dict[str, str] | None = None
