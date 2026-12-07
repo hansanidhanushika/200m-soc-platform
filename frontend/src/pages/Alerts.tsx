@@ -250,6 +250,7 @@ function AlertDrawer({ id, onClose }: { id: string; onClose: () => void }) {
             {can('alerts.triage') && ['new', 'acknowledged'].includes(a.status) && <button className="btn small" onClick={() => upd.mutate({ status: 'investigating' })}>Investigate</button>}
             {can('alerts.triage') && !['resolved', 'false_positive'].includes(a.status) && <button className="btn small" onClick={() => upd.mutate({ status: 'resolved' })}>Resolve</button>}
             {can('cases.write') && !a.case_id && <button className="btn small" onClick={() => toCase.mutate()}>Create case</button>}
+            {can('cases.write') && !a.case_id && <button className="btn small" onClick={async () => { const res = await post<any>('/api/investigations/start', { alert_ids: [id] }); nav(`/app/investigations/${res.id}`); }}>Start investigation</button>}
             {can('response.request') && a.src_ip && <button className="btn small danger" onClick={() => setBlock(true)}>Request IP block</button>}
             {can('intel.enrich') && a.src_ip && <button className="btn small" onClick={() => enrich.mutate(a.src_ip)}>Enrich IP</button>}
             {can('alerts.delete') && <button className="btn small danger" onClick={() => setDeleting(true)}>Delete alert</button>}

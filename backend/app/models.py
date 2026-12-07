@@ -347,12 +347,21 @@ class Case(Base):
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)
     closed_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     version: Mapped[int] = mapped_column(Integer, default=1)
+    # Investigation flow
+    is_investigation: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+    investigation_phase: Mapped[str] = mapped_column(String(30), default="")
+    investigation_template_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    investigation_started_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    investigation_summary: Mapped[str] = mapped_column(Text, default="")
     tasks: Mapped[list[CaseTask]] = relationship(back_populates="case", cascade="all, delete-orphan")
     observables: Mapped[list[CaseObservable]] = relationship(
         back_populates="case", cascade="all, delete-orphan"
     )
     timeline: Mapped[list[CaseEvent]] = relationship(
         back_populates="case", cascade="all, delete-orphan", order_by="CaseEvent.at"
+    )
+    checklist: Mapped[list[InvestigationChecklist]] = relationship(
+        back_populates="case", cascade="all, delete-orphan", order_by="InvestigationChecklist.position"
     )
 
 
@@ -413,6 +422,40 @@ class CaseTemplate(Base):
     tasks: Mapped[list[Any]] = mapped_column(JSON, default=list)
     runbook_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     external_ref: Mapped[str | None] = mapped_column(String(80), nullable=True)
+
+
+class InvestigationChecklist(Base):
+    __tablename__ = "investigation_checklist"
+    id: Mapped[str] = _pk()
+    case_id: Mapped[str] = mapped_column(ForeignKey("cases.id", ondelete="CASCADE"), index=True)
+    phase: Mapped[str] = mapped_column(String(30))
+    title: Mapped[str] = mapped_column(String(300))
+    description: Mapped[str] = mapped_column(Text, default="")
+    required: Mapped[bool] = mapped_column(Boolean, default=True)
+    status: Mapped[str] = mapped_column(String(20), default="pending")
+    assignee_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    position: Mapped[int] = mapped_column(Integer, default=0)
+    completed_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    completed_by: Mapped[str] = mapped_column(String(160), default="")
+    evidence_ids: Mapped[list[Any]] = mapped_column(JSON, default=list)
+    notes: Mapped[str] = mapped_column(Text, default="")
+    case: Mapped[Case] = relationship(back_populates="checklist")
+
+
+class InvestigationTemplate(Base):
+    __tablename__ = "investigation_templates"
+    id: Mapped[str] = _pk()
+    name: Mapped[str] = mapped_column(String(120), unique=True)
+    description: Mapped[str] = mapped_column(Text, default="")
+    category: Mapped[str] = mapped_column(String(40), index=True)
+    severity_default: Mapped[str] = mapped_column(String(10), default="medium")
+    mitre_techniques: Mapped[list[Any]] = mapped_column(JSON, default=list)
+    phases: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    auto_enrich: Mapped[bool] = mapped_column(Boolean, default=True)
+    auto_correlate: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_by: Mapped[str] = mapped_column(String(160), default="")
+    created_at: Mapped[datetime] = _ts()
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)
 
 
 class Runbook(Base):

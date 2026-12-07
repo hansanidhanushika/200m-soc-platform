@@ -1,10 +1,10 @@
 import { useQuery } from '@tanstack/react-query';
-import { AlertOctagon, CheckCircle2, Clock, Flame, SkipForward, UserCheck } from 'lucide-react';
+import { AlertOctagon, CheckCircle2, Clock, Flame, SkipForward, Target, UserCheck } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { LiveTimer } from '../components/Interactive';
 import { Empty, ErrorBox, Loading, PageHead, Sev, Status } from '../components/ui';
-import { get, patch } from '../lib/api';
+import { get, patch, post } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { ago, when } from '../lib/format';
 import { useLive } from '../lib/live';
@@ -37,6 +37,7 @@ function ownerLabel(alert: QueueAlert, analystId?: string) {
 
 export default function TriageQueue() {
   const live = useLive(true);
+  const nav = useNavigate();
   const { me, can } = useAuth();
   const [severityFilter, setSeverityFilter] = useState<string[]>([]);
   const [ownership, setOwnership] = useState('unassigned');
@@ -120,6 +121,12 @@ export default function TriageQueue() {
                 </dl>
                 <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
                   <Link className="btn primary" to={`/app/alerts?open=${current.id}`}>Open investigation</Link>
+                  {can('cases.write') && (
+                    <button className="btn" onClick={async () => {
+                      const res = await post<any>('/api/investigations/start', { alert_ids: [current.id] });
+                      nav(`/app/investigations/${res.id}`);
+                    }}><Target size={16} /> Start Investigation</button>
+                  )}
                   {current.status === 'new' && (!current.assignee_id || current.assignee_id === me?.id) && (
                     <button className="btn" disabled={update.isPending} onClick={() => updateAlert(current, { claim: true, status: 'acknowledged' })}><UserCheck size={16} /> Claim &amp; acknowledge</button>
                   )}
