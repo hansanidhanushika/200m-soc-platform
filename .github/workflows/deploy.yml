@@ -61,14 +61,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Pull new images and restart
+        env:
+          BACKEND_IMAGE: ghcr.io/${{ needs.build-and-push.outputs.image_owner }}/soc-backend:latest
+          WEB_IMAGE: ghcr.io/${{ needs.build-and-push.outputs.image_owner }}/soc-web:latest
         run: |
           set -e
           cd ~/soc-platform
           git pull origin main
           echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
           trap 'docker logout ghcr.io >/dev/null 2>&1' EXIT
-          docker compose pull backend web
-          docker compose up -d --force-recreate --remove-orphans
+          BACKEND_IMAGE=$BACKEND_IMAGE WEB_IMAGE=$WEB_IMAGE docker compose pull backend web
+          BACKEND_IMAGE=$BACKEND_IMAGE WEB_IMAGE=$WEB_IMAGE docker compose up -d --force-recreate --remove-orphans
           docker image prune -f
       - name: Verify backend health
         run: |
