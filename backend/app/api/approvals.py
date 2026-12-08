@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from .. import audit
 from ..db import get_db
-from ..deps import Principal, get_principal, require_step_up
+from ..deps import Principal, get_principal, _require_step_up_dep
 from ..models import ActionRequest, ApprovalRequest, RetentionPolicy, Tool, User, utcnow
 from ..security import payload_hash
 from ..sessions import revoke_all
@@ -95,7 +95,7 @@ class ChangeDecision(BaseModel):
 
 
 @router.post("/changes/{cid}/decision")
-def decide_change(cid: str, body: ChangeDecision, p: Principal = Depends(require_step_up), db: Session = Depends(get_db)) -> dict[str, Any]:
+def decide_change(cid: str, body: ChangeDecision, p: Principal = Depends(_require_step_up_dep), db: Session = Depends(get_db)) -> dict[str, Any]:
     if not p.can("admin.settings"):
         raise HTTPException(403, "admin required")
     c = db.get(ApprovalRequest, cid)

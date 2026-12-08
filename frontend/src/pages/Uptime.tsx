@@ -354,8 +354,14 @@ export default function Uptime() {
 
   const rows = useMemo(() => monitorsQ.data?.items ?? [], [monitorsQ.data]);
   const grouped = useMemo(() => groupByCategory(rows, categoryOrder), [rows, categoryOrder]);
-  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
-  const toggleCat = (cat: string) => setCollapsed((c) => ({ ...c, [cat]: !c[cat] }));
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>(() => {
+    try { return JSON.parse(localStorage.getItem('uptime-collapsed') ?? '{}'); } catch { return {}; }
+  });
+  const toggleCat = (cat: string) => setCollapsed((c) => {
+    const next = { ...c, [cat]: !c[cat] };
+    localStorage.setItem('uptime-collapsed', JSON.stringify(next));
+    return next;
+  });
   const selMonitor = sel ? rows.find((m) => m.id === sel) : null;
 
   if (summaryQ.isLoading || monitorsQ.isLoading) return <><PageHead title="Uptime Monitoring" sub="Website availability and response times." /><Loading /></>;

@@ -521,6 +521,23 @@ def put_settings(body: SettingsIn, p: Principal = Depends(require_admin_step_up(
     return {k: get_setting(db, k) for k in EDITABLE}
 
 
+@router.get("/admin/mfa")
+def get_mfa_status(p: Principal = Depends(require("admin.settings")), db: Session = Depends(get_db)) -> dict[str, bool]:
+    return {"enabled": bool(get_setting(db, "mfa_required", False))}
+
+
+class MfaToggleIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    enabled: bool
+
+
+@router.put("/admin/mfa")
+def set_mfa_status(body: MfaToggleIn, p: Principal = Depends(require_admin_step_up("admin.settings")), db: Session = Depends(get_db)) -> dict[str, bool]:
+    set_setting(db, "mfa_required", body.enabled)
+    audit.record(db, "mfa.toggle", actor=p.label, actor_id=p.user.id, ip=p.ip, meta={"enabled": body.enabled})
+    return {"enabled": body.enabled}
+
+
 @router.get("/admin/uptime-categories")
 def get_uptime_categories(p: Principal = Depends(require("admin.settings")), db: Session = Depends(get_db)) -> list[str]:
     return get_setting(db, "uptime_categories")

@@ -35,6 +35,44 @@ export default function Admin() {
   );
 }
 
+function MfaToggle() {
+  const mfa = useQuery({ queryKey: ['mfa'], queryFn: () => get<{ enabled: boolean }>('/api/admin/mfa') });
+  const toggle = useAct((enabled: boolean) => put('/api/admin/mfa', { enabled }), ['mfa', 'me'], undefined);
+  if (!mfa.data) return null;
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '14px 16px', background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 'var(--radius)', marginBottom: 16 }}>
+      <div style={{ flex: 1 }}>
+        <strong style={{ fontSize: 14 }}>Multi-Factor Authentication (MFA)</strong>
+        <p style={{ color: 'var(--muted)', fontSize: 13, margin: '4px 0 0' }}>
+          {mfa.data.enabled
+            ? 'MFA is enabled. Sensitive admin actions require re-verification.'
+            : 'MFA is disabled. Enable to require re-verification for sensitive admin actions.'}
+        </p>
+      </div>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={mfa.data.enabled}
+        aria-label="Toggle MFA"
+        onClick={() => toggle.mutate(!mfa.data!.enabled)}
+        disabled={toggle.isPending}
+        style={{
+          position: 'relative', width: 48, height: 26, borderRadius: 13, border: 'none', cursor: 'pointer',
+          background: mfa.data.enabled ? 'var(--ok)' : 'var(--control-border)',
+          transition: 'background 0.2s',
+          flexShrink: 0,
+        }}
+      >
+        <span style={{
+          position: 'absolute', top: 3, left: mfa.data.enabled ? 25 : 3,
+          width: 20, height: 20, borderRadius: '50%', background: '#fff',
+          transition: 'left 0.2s', boxShadow: '0 1px 3px rgba(0,0,0,0.2)',
+        }} />
+      </button>
+    </div>
+  );
+}
+
 function Users() {
   const { me, can } = useAuth();
   const toast = useToast();
@@ -62,6 +100,7 @@ function Users() {
   const rows = (users.data ?? []).filter((u: any) => (!uq.trim() || `${u.email} ${u.name}`.toLowerCase().includes(uq.trim().toLowerCase())) && (!ur || (ur === 'disabled' ? !u.active : u.role === ur)));
   return (
     <>
+      {can('admin.settings') && <MfaToggle />}
       <div className="row" style={{ marginBottom: 8 }}><h2>Users</h2><span className="spacer" />
         {!oidc && <span style={{ color: 'var(--muted)' }}>Development mode: users and passwords are local to SOC; they are not created in Keycloak.</span>}
         {oidc && <span style={{ color: 'var(--muted)' }}>{provisioning ? 'Account profiles, roles and passwords are synced with Keycloak.' : 'Accounts and roles are managed in your identity provider; users appear here after their first sign-in.'}</span>}
@@ -690,9 +729,9 @@ function MonitorCategories() {
           ))}</tbody></table></div>
       )}
       {save.error && <ErrorBox error={save.error} />}
-      <div className="row" style={{ marginTop: 10 }}>
+      <div className="row" style={{ marginTop: 14, gap: 8, alignItems: 'center' }}>
         <button className="btn small" onClick={add}>+ Add category</button>
-        {save.isPending && <span style={{ color: 'var(--muted)', fontSize: 12 }}>Saving…</span>}
+        {dirty && <button className="btn primary small" disabled={!canSave || save.isPending} onClick={() => save.mutate(undefined)}>{save.isPending ? 'Saving…' : 'Save categories'}</button>}
         {dirty && <button className="btn small" onClick={() => setDraft(null)}>Cancel</button>}
       </div>
     </>
