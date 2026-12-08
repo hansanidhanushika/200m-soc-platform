@@ -92,7 +92,7 @@ html[data-theme] .sidebar .nav-count.hot { background: var(--sev-high-bg); color
 html[data-theme] .sidebar .user { border-radius: var(--radius); }
 
 /* ---------------------------------------------------------------- page structure */
-html[data-theme] .content { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 20px 24px 40px; overflow-y: auto; }
+html[data-theme] .content { flex: 1; min-height: 0; min-width: 0; width: 100%; display: flex; flex-direction: column; padding: 20px 24px 40px; overflow-y: auto; }
 html[data-theme] .content:has(.table-wrap) { overflow: hidden; padding-bottom: 0; }
 html[data-theme] .content > .heading { margin-bottom: 14px; align-items: flex-end; }
 html[data-theme] .content > .heading h1, html[data-theme] .content .overview-heading > .heading h1 { font-size: 22px; font-weight: 600; letter-spacing: -.01em; line-height: 1.25; }
