@@ -25,6 +25,8 @@ router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 
 def _mfa_from_db(user: User) -> bool:
+    if user.mfa_enabled:
+        return True
     from sqlalchemy.orm import object_session
     from ..services.settings_svc import get_setting
     db = object_session(user)

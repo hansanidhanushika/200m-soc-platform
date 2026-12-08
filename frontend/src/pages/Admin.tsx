@@ -42,11 +42,11 @@ function MfaToggle() {
   return (
     <div className="mfa-card">
       <div style={{ flex: 1 }}>
-        <div className="mfa-card-label">Multi-Factor Authentication (MFA)</div>
+        <div className="mfa-card-label">Platform-wide MFA</div>
         <p className="mfa-card-desc">
           {mfa.data.enabled
-            ? 'MFA is enabled. Sensitive admin actions require re-verification.'
-            : 'MFA is disabled. Enable to require re-verification for sensitive admin actions.'}
+            ? 'All users must re-verify with MFA for sensitive actions. Individual toggles below are overridden.'
+            : 'Platform-wide MFA is off. Use the per-user toggles in the table below to enable MFA for individual users.'}
         </p>
       </div>
       <button
@@ -54,11 +54,26 @@ function MfaToggle() {
         role="switch"
         className="toggle-switch"
         aria-checked={mfa.data.enabled}
-        aria-label="Toggle MFA"
+        aria-label="Toggle platform MFA"
         onClick={() => toggle.mutate(!mfa.data!.enabled)}
         disabled={toggle.isPending}
       />
     </div>
+  );
+}
+
+function UserMfaToggle({ user }: { user: { id: string; mfa_enabled: boolean; email: string } }) {
+  const toggle = useAct((enabled: boolean) => patch(`/api/admin/users/${user.id}/mfa`, { enabled }), ['users'], undefined);
+  return (
+    <button
+      type="button"
+      role="switch"
+      className="toggle-switch toggle-switch-sm"
+      aria-checked={user.mfa_enabled}
+      aria-label={`MFA for ${user.email}`}
+      onClick={(e) => { e.stopPropagation(); toggle.mutate(!user.mfa_enabled); }}
+      disabled={toggle.isPending}
+    />
   );
 }
 
@@ -112,8 +127,9 @@ function Users() {
         </>
       )}
       {users.isLoading ? <Loading /> : users.error ? <ErrorBox error={users.error} /> : rows.length === 0 ? <Empty>No users match these filters.</Empty> : (
-        <div className="table-wrap"><table><thead><tr><th>Email</th><th>Name</th><th>Role</th><th>Scope</th><th>Last login</th><th>State</th><th /></tr></thead>
+        <div className="table-wrap"><table><thead><tr><th>Email</th><th>Name</th><th>Role</th><th>Scope</th><th>Last login</th><th>State</th><th style={{ width: 60 }}>MFA</th><th /></tr></thead>
           <tbody>{rows.map((u) => <tr key={u.id}><td>{u.email}{oidc && u.identity_status === 'local' && <small className="block">Local account · needs Keycloak provisioning</small>}</td><td>{u.name}</td><td>{u.is_primary_superadmin && u.role === 'superadmin' ? 'Primary super admin' : u.role}</td><td>{u.all_clients ? 'All clients' : `${u.client_ids.length} client(s)`}</td><td>{ago(u.last_login_at)}</td><td>{u.active ? 'Active' : 'Disabled'}</td>
+            <td><UserMfaToggle user={u} /></td>
             <td className="row">{canProvision && canManage(u) && <button className="btn small" onClick={() => setPasswordUser(u)}>Reset password</button>}
               {canManage(u) && <button className="btn small" onClick={() => setEdit(u)}>Edit</button>}{(canManage(u) || u.id === me?.id) && <button className="btn small" onClick={() => revoke.mutate(u.id)}>Sign out everywhere</button>}
               {canManage(u) && <button className="btn small" onClick={() => setActive.mutate({ id: u.id, active: !u.active })}>{u.active ? 'Disable' : 'Enable'}</button>}

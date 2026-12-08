@@ -126,9 +126,13 @@ def require(cap: str) -> Callable[..., Principal]:
     return dep
 
 
-def _is_mfa_required(db: Session) -> bool:
+def _is_mfa_required(db: Session, user: User | None = None) -> bool:
     from .services.settings_svc import get_setting
-    return get_settings().step_up_required or bool(get_setting(db, "mfa_required", False))
+    if get_settings().step_up_required or bool(get_setting(db, "mfa_required", False)):
+        return True
+    if user is not None and user.mfa_enabled:
+        return True
+    return False
 
 
 def require_step_up(p: Principal, db: Session | None = None) -> Principal:
@@ -137,7 +141,7 @@ def require_step_up(p: Principal, db: Session | None = None) -> Principal:
     if db is None:
         from sqlalchemy.orm import object_session
         db = object_session(p.user)
-    if db is not None and not _is_mfa_required(db):
+    if db is not None and not _is_mfa_required(db, p.user):
         return p
     if not get_settings().step_up_required and db is None:
         return p
