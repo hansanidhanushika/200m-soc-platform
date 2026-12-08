@@ -1202,3 +1202,13 @@ class DdosEvent(Base):
     started_at: Mapped[datetime] = mapped_column(UTCDateTime)
     ended_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     created_at: Mapped[datetime] = _ts()
+
+
+class DdosTrafficSample(Base):
+    __tablename__ = "ddos_traffic_samples"
+    __table_args__ = (Index("ix_ddos_traffic_provider_ts", "provider_id", "sampled_at"),)
+    id: Mapped[str] = _pk()
+    provider_id: Mapped[str] = mapped_column(ForeignKey("ddos_providers.id", ondelete="CASCADE"), index=True)
+    sampled_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    bps_in: Mapped[float] = mapped_column(Float, default=0.0)
+    bps_out: Mapped[float] = mapped_column(Float, default=0.0)

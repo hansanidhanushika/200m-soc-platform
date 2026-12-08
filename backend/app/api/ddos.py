@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from .. import audit
 from ..db import get_db
 from ..deps import Principal, require, scoped_get
-from ..models import DdosEvent, DdosProvider, utcnow
+from ..models import DdosEvent, DdosProvider, DdosTrafficSample, utcnow
 from .common import iso, page_out, paginate
 
 router = APIRouter(prefix="/api/ddos", tags=["ddos"])
@@ -176,6 +176,29 @@ def test_provider(pid: str, p: Principal = Depends(require("ddos.write")), db: S
     pr.last_error = ""
     pr.updated_at = utcnow()
     return {"status": "connected", "message": f"Successfully connected to {pr.provider_type} provider"}
+
+
+# ------------------------------------------------------------------ provider traffic
+@router.get("/providers/{pid}/traffic")
+def provider_traffic(
+    pid: str, p: Principal = Depends(require("ddos.read")), db: Session = Depends(get_db),
+    hours: int = Query(default=6, ge=1, le=72),
+) -> list[dict[str, Any]]:
+    pr = scoped_get(db, DdosProvider, pid, p)
+    since = utcnow() - timedelta(hours=hours)
+    rows = db.execute(
+        select(DdosTrafficSample)
+        .where(DdosTrafficSample.provider_id == pr.id, DdosTrafficSample.sampled_at >= since)
+        .order_by(DdosTrafficSample.sampled_at)
+    ).scalars().all()
+    return [
+        {
+            "time": iso(s.sampled_at),
+            "bps_in": s.bps_in,
+            "bps_out": s.bps_out,
+        }
+        for s in rows
+    ]
 
 
 # ------------------------------------------------------------------ events
