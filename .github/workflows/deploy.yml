@@ -80,6 +80,20 @@ jobs:
           set -e
           SSH="ssh -i ~/.ssh/deploy_key ${SERVER_USER}@${SERVER_HOST}"
 
+          echo "--- Configuring Docker credential store on remote ---"
+          $SSH "powershell -Command \"
+            \$configDir = Join-Path \$env:USERPROFILE '.docker';
+            if (-not (Test-Path \$configDir)) { New-Item -ItemType Directory -Path \$configDir -Force | Out-Null };
+            \$configFile = Join-Path \$configDir 'config.json';
+            if (Test-Path \$configFile) {
+              \$cfg = Get-Content \$configFile -Raw | ConvertFrom-Json;
+              \$cfg.PSObject.Properties.Remove('credsStore');
+              \$cfg | ConvertTo-Json -Depth 10 | Set-Content \$configFile
+            } else {
+              '{}' | Set-Content \$configFile
+            }
+          \""
+
           echo "--- Logging into GHCR on remote ---"
           $SSH "powershell -Command \"echo '${GHCR_TOKEN}' | docker login ghcr.io -u '${GHCR_USER}' --password-stdin\""
 
