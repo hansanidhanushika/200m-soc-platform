@@ -93,8 +93,8 @@ html[data-theme] .sidebar .user { border-radius: var(--radius); }
 
 /* ---------------------------------------------------------------- page structure */
 html[data-theme] .content { flex: 1; min-height: 0; min-width: 0; width: 100%; display: flex; flex-direction: column; padding: 20px 24px 40px; overflow-y: auto; }
-html[data-theme] .content:has(.table-wrap) { overflow: hidden; padding-bottom: 0; }
-html[data-theme] .content > .heading { margin-bottom: 14px; align-items: flex-end; }
+html[data-theme] .content:has(.table-wrap) { padding-bottom: 0; }
+html[data-theme] .content > .heading { margin-bottom: 14px; align-items: flex-end; flex-shrink: 0; }
 html[data-theme] .content > .heading h1, html[data-theme] .content .overview-heading > .heading h1 { font-size: 22px; font-weight: 600; letter-spacing: -.01em; line-height: 1.25; }
 html[data-theme] .content > .heading .subtitle { margin-top: 2px; font-size: 13px; line-height: 1.5; }
 html[data-theme] :is(.panel, .card) { border-radius: var(--radius); border: 1px solid var(--border); background: var(--surface); box-shadow: none; }
@@ -209,7 +209,7 @@ html[data-theme] .main-shell :is(pre, .log-raw) { font-family: var(--font-mono);
 html[data-theme] .filters.compact > :first-child { flex: 1 1 280px; }
 
 /* ================================================================ phase 3: tabs and empty states */
-html[data-theme] .main-shell .tabs { display: flex; flex-wrap: wrap; overflow: hidden; gap: 2px; margin-bottom: 14px; padding: 0; border: 0; border-bottom: 1px solid var(--border); background: none; border-radius: 0; }
+html[data-theme] .main-shell .tabs { display: flex; flex-wrap: wrap; flex-shrink: 0; overflow: hidden; gap: 2px; margin-bottom: 14px; padding: 0; border: 0; border-bottom: 1px solid var(--border); background: var(--bg); border-radius: 0; position: sticky; top: 0; z-index: 3; }
 html[data-theme] .main-shell .tabs > button { position: relative; height: 36px; padding: 0 14px; border: 0; border-radius: var(--radius-sm) var(--radius-sm) 0 0; background: none; color: var(--muted); font-size: 13px; font-weight: 500; box-shadow: none; }
 html[data-theme] .main-shell .tabs > button:hover { color: var(--text); background: var(--hover-surface); }
 html[data-theme] .main-shell .tabs > button:is(.active, [aria-selected=true]) { color: var(--text); font-weight: 600; background: none; }
