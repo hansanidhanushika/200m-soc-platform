@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from .. import audit
 from ..db import get_db
-from ..deps import Principal, get_principal, _require_step_up_dep
+from ..deps import Principal, _require_step_up_dep, get_principal
 from ..models import ActionRequest, ApprovalRequest, RetentionPolicy, Tool, User, utcnow
 from ..security import payload_hash
 from ..sessions import revoke_all

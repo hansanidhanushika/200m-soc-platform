@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from .. import audit
 from ..db import get_db
-from ..deps import Principal, require, require_step_up, _require_step_up_dep
+from ..deps import Principal, _require_step_up_dep, require, require_step_up
 from ..models import ActionRequest, Approval, User
 from ..policy import ACTIONS
 from ..services import response as svc
