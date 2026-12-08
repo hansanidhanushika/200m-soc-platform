@@ -39,7 +39,7 @@ def test_alert_auto_delete_is_opt_in_and_respects_case_links_and_legal_hold(admi
     with dbmod.session_scope() as db:
         assert set(db.scalars(select(Alert.id))) == {linked, open_alert, recent}
         deleted = db.scalar(select(AuditEvent).where(AuditEvent.action == "alert.delete", AuditEvent.resource_id == expired))
-        assert deleted is not None and deleted.actor == "automation@system.invalid"
+        assert deleted is not None and deleted.actor == "Automation"
 
 
 def test_low_alert_resolution_uses_configured_interval_and_minimum_age(admin, monkeypatch):
