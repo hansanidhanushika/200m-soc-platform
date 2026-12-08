@@ -40,10 +40,10 @@ function MfaToggle() {
   const toggle = useAct((enabled: boolean) => put('/api/admin/mfa', { enabled }), ['mfa', 'me'], undefined);
   if (!mfa.data) return null;
   return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '14px 16px', background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 'var(--radius)', marginBottom: 16 }}>
+    <div className="mfa-card">
       <div style={{ flex: 1 }}>
-        <strong style={{ fontSize: 14 }}>Multi-Factor Authentication (MFA)</strong>
-        <p style={{ color: 'var(--muted)', fontSize: 13, margin: '4px 0 0' }}>
+        <div className="mfa-card-label">Multi-Factor Authentication (MFA)</div>
+        <p className="mfa-card-desc">
           {mfa.data.enabled
             ? 'MFA is enabled. Sensitive admin actions require re-verification.'
             : 'MFA is disabled. Enable to require re-verification for sensitive admin actions.'}
@@ -52,23 +52,12 @@ function MfaToggle() {
       <button
         type="button"
         role="switch"
+        className="toggle-switch"
         aria-checked={mfa.data.enabled}
         aria-label="Toggle MFA"
         onClick={() => toggle.mutate(!mfa.data!.enabled)}
         disabled={toggle.isPending}
-        style={{
-          position: 'relative', width: 48, height: 26, borderRadius: 13, border: 'none', cursor: 'pointer',
-          background: mfa.data.enabled ? 'var(--ok)' : 'var(--control-border)',
-          transition: 'background 0.2s',
-          flexShrink: 0,
-        }}
-      >
-        <span style={{
-          position: 'absolute', top: 3, left: mfa.data.enabled ? 25 : 3,
-          width: 20, height: 20, borderRadius: '50%', background: '#fff',
-          transition: 'left 0.2s', boxShadow: '0 1px 3px rgba(0,0,0,0.2)',
-        }} />
-      </button>
+      />
     </div>
   );
 }
@@ -712,14 +701,14 @@ function MonitorCategories() {
   }, [draft]);
 
   return (
-    <>
+    <div className="cat-editor">
       <p style={{ color: 'var(--muted)' }}>Define the category labels available when creating or editing uptime monitors. Monitors assigned to a deleted category keep their label until edited.</p>
       {q.isLoading ? <Loading /> : q.error ? <ErrorBox error={q.error} /> : (
         <div className="table-wrap"><table><thead><tr><th style={{ width: 40 }}>#</th><th>Label</th><th style={{ width: 140 }}>Order</th><th style={{ width: 60 }} /></tr></thead>
           <tbody>{cats.map((c, i) => (
             <tr key={i}>
               <td style={{ color: 'var(--muted)' }}>{i + 1}</td>
-              <td><input type="text" value={c} placeholder="Category name" maxLength={50} aria-label={`Category ${i + 1}`} style={{ background: 'transparent', border: 'none', color: 'inherit', width: '100%', padding: '4px 0' }} onChange={(e) => update(i, e.target.value)} /></td>
+              <td><input type="text" value={c} placeholder="Category name" maxLength={50} aria-label={`Category ${i + 1}`} onChange={(e) => update(i, e.target.value)} /></td>
               <td>
                 <button className="btn small" disabled={i === 0} onClick={() => move(i, -1)} title="Move up" aria-label="Move up">&uarr;</button>{' '}
                 <button className="btn small" disabled={i === cats.length - 1} onClick={() => move(i, 1)} title="Move down" aria-label="Move down">&darr;</button>
@@ -729,12 +718,12 @@ function MonitorCategories() {
           ))}</tbody></table></div>
       )}
       {save.error && <ErrorBox error={save.error} />}
-      <div className="row" style={{ marginTop: 14, gap: 8, alignItems: 'center' }}>
+      <div className="cat-actions">
         <button className="btn small" onClick={add}>+ Add category</button>
         {dirty && <button className="btn primary small" disabled={!canSave || save.isPending} onClick={() => save.mutate(undefined)}>{save.isPending ? 'Saving…' : 'Save categories'}</button>}
         {dirty && <button className="btn small" onClick={() => setDraft(null)}>Cancel</button>}
       </div>
-    </>
+    </div>
   );
 }
 
