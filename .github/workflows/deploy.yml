@@ -79,35 +79,24 @@ jobs:
         run: |
           set -e
           SSH="ssh -i ~/.ssh/deploy_key ${SERVER_USER}@${SERVER_HOST}"
-
-          echo "--- Configuring Docker credential store on remote ---"
-          $SSH "powershell -Command \"
-            \$configDir = Join-Path \$env:USERPROFILE '.docker';
-            if (-not (Test-Path \$configDir)) { New-Item -ItemType Directory -Path \$configDir -Force | Out-Null };
-            \$configFile = Join-Path \$configDir 'config.json';
-            if (Test-Path \$configFile) {
-              \$cfg = Get-Content \$configFile -Raw | ConvertFrom-Json;
-              \$cfg.PSObject.Properties.Remove('credsStore');
-              \$cfg | ConvertTo-Json -Depth 10 | Set-Content \$configFile
-            } else {
-              '{}' | Set-Content \$configFile
-            }
-          \""
+          # Use a temp Docker config dir to avoid docker-credential-desktop
+          DCFG='C:\deploy-docker-config'
+          DENV="\$env:DOCKER_CONFIG='${DCFG}'"
 
           echo "--- Logging into GHCR on remote ---"
-          $SSH "powershell -Command \"echo '${GHCR_TOKEN}' | docker login ghcr.io -u '${GHCR_USER}' --password-stdin\""
+          $SSH "powershell -Command \"New-Item -ItemType Directory -Path '${DCFG}' -Force | Out-Null; ${DENV}; echo '${GHCR_TOKEN}' | docker login ghcr.io -u '${GHCR_USER}' --password-stdin\""
 
           echo "--- Pulling new images ---"
-          $SSH "powershell -Command \"cd '${APP_DIR}'; docker compose pull backend web\""
+          $SSH "powershell -Command \"${DENV}; cd '${APP_DIR}'; docker compose pull backend web\""
 
           echo "--- Restarting containers ---"
-          $SSH "powershell -Command \"cd '${APP_DIR}'; docker compose up -d --force-recreate backend web\""
+          $SSH "powershell -Command \"${DENV}; cd '${APP_DIR}'; docker compose up -d --force-recreate backend web\""
 
           echo "--- Cleaning up old images ---"
-          $SSH "docker image prune -f"
+          $SSH "powershell -Command \"${DENV}; docker image prune -f\""
 
-          echo "--- Logging out of GHCR ---"
-          $SSH "docker logout ghcr.io" || true
+          echo "--- Logging out and cleaning up ---"
+          $SSH "powershell -Command \"${DENV}; docker logout ghcr.io; Remove-Item -Recurse -Force '${DCFG}'\"" || true
 
       - name: Verify backend health
         env:
