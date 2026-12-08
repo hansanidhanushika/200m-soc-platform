@@ -275,6 +275,11 @@ html[data-theme] .uptime-card-stats strong { font-size: 14px; font-weight: 700; 
 
 html[data-theme] .uptime-card-cert-warn { display: flex; align-items: center; gap: 5px; padding: 6px 10px; border-radius: var(--radius-sm); background: var(--bad-bg); color: var(--bad); font-size: 11.5px; font-weight: 600; border: 1px solid color-mix(in srgb, var(--bad) 20%, transparent); }
 
+html[data-theme] .integration-conn-badge { display: inline-flex; align-items: center; gap: 4px; padding: 3px 10px; border-radius: 999px; font-size: 11px; font-weight: 600; letter-spacing: .02em; white-space: nowrap; transition: background .2s var(--ease), color .2s var(--ease); }
+html[data-theme] .integration-conn-badge.connected { background: var(--ok-bg); color: var(--ok); border: 1px solid color-mix(in srgb, var(--ok) 20%, transparent); }
+html[data-theme] .integration-conn-badge.disconnected { background: var(--bad-bg); color: var(--bad); border: 1px solid color-mix(in srgb, var(--bad) 20%, transparent); }
+html[data-theme] .integration-conn-badge.connected svg { animation: uptime-pulse 2s ease-in-out infinite; }
+
 html[data-theme] .uptime-card-tags { display: flex; flex-wrap: wrap; gap: 4px; }
 html[data-theme] .uptime-tag { padding: 1px 7px; border-radius: 999px; font-size: 10px; font-weight: 600; letter-spacing: .03em; background: var(--soft); color: var(--muted); border: 1px solid var(--border); }
 
