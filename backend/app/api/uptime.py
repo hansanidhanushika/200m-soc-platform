@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from .. import audit
 from ..db import get_db
 from ..deps import Principal, require, scoped_get
-from ..models import UptimeCheck, UptimeDay, UptimeMonitor, utcnow
+from ..models import UptimeCheck, UptimeDay, UptimeMonitor, User, utcnow
 from ..ratelimit import limiter
 from ..services import uptime
 from ..services.settings_svc import get_setting
@@ -20,9 +20,23 @@ from .common import iso, page_out, paginate
 router = APIRouter(prefix="/api/uptime", tags=["uptime"])
 
 
-def monitor_out(m: UptimeMonitor) -> dict[str, Any]:
-    return {
-        "id": m.id, "name": m.name, "url": m.url, "method": m.method,
+def _resolve_creators(db: Session, created_by_values: set[str]) -> dict[str, str]:
+    if not created_by_values:
+        return {}
+    users = db.execute(
+        select(User.id, User.email, User.name).where(User.id.in_(created_by_values) | User.email.in_(created_by_values))
+    ).all()
+    result: dict[str, str] = {}
+    for uid, email, name in users:
+        display = name or email
+        result[uid] = display
+        result[email] = display
+    return result
+
+
+def monitor_out(m: UptimeMonitor, creator_names: dict[str, str] | None = None) -> dict[str, Any]:
+    d = {
+        "id": m.id, "name": m.name, "url": m.url, "method": m.method, "category": m.category,
         "interval_seconds": m.interval_seconds, "timeout_seconds": m.timeout_seconds,
         "expected_status": m.expected_status, "headers": m.headers,
         "tags": m.tags, "notify_channels": m.notify_channels,
@@ -32,6 +46,9 @@ def monitor_out(m: UptimeMonitor) -> dict[str, Any]:
         "client_id": m.client_id, "created_by": m.created_by,
         "created_at": iso(m.created_at), "updated_at": iso(m.updated_at),
     }
+    if creator_names and m.created_by:
+        d["created_by_name"] = creator_names.get(m.created_by)
+    return d
 
 
 def check_out(c: UptimeCheck) -> dict[str, Any]:
@@ -40,6 +57,11 @@ def check_out(c: UptimeCheck) -> dict[str, Any]:
         "status_code": c.status_code, "response_time_ms": c.response_time_ms,
         "error": c.error, "checked_at": iso(c.checked_at),
     }
+
+
+@router.get("/categories")
+def get_categories(p: Principal = Depends(require("uptime.read")), db: Session = Depends(get_db)) -> list[str]:
+    return get_setting(db, "uptime_categories")
 
 
 @router.get("/summary")
@@ -63,7 +85,7 @@ def summary(p: Principal = Depends(require("uptime.read")), db: Session = Depend
 @router.get("/monitors")
 def list_monitors(
     p: Principal = Depends(require("uptime.read")), db: Session = Depends(get_db),
-    status: str | None = None, tag: str | None = None, client_id: str | None = None,
+    status: str | None = None, tag: str | None = None, category: str | None = None, client_id: str | None = None,
     q: str | None = Query(default=None, max_length=200), page: int = 1, limit: int = 50,
 ) -> dict[str, Any]:
     qy = select(UptimeMonitor).where(p.scope(UptimeMonitor.client_id))
@@ -71,12 +93,15 @@ def list_monitors(
         qy = qy.where(UptimeMonitor.status == status)
     if tag:
         qy = qy.where(UptimeMonitor.tags.contains([tag]))
+    if category:
+        qy = qy.where(UptimeMonitor.category == category)
     if client_id:
         qy = qy.where(UptimeMonitor.client_id == client_id)
     if q:
         qy = qy.where(UptimeMonitor.name.icontains(q, autoescape=True) | UptimeMonitor.url.icontains(q, autoescape=True))
     rows, total = paginate(db, qy.order_by(UptimeMonitor.name, UptimeMonitor.id), page, limit)
-    return page_out([monitor_out(m) for m in rows], total, page, limit)
+    names = _resolve_creators(db, {m.created_by for m in rows if m.created_by})
+    return page_out([monitor_out(m, names) for m in rows], total, page, limit)
 
 
 class MonitorIn(BaseModel):
@@ -84,6 +109,7 @@ class MonitorIn(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     url: str = Field(min_length=8, max_length=2000)
     method: Literal["HEAD", "GET"] = "HEAD"
+    category: str = Field(default="Uncategorized", max_length=50)
     timeout_seconds: int = Field(default=10, ge=1, le=30)
     expected_status: int = Field(default=200, ge=100, le=599)
     headers: dict[str, str] = Field(default_factory=dict)
@@ -114,7 +140,8 @@ def create_monitor(body: MonitorIn, p: Principal = Depends(require("uptime.write
     if p.client_ids is not None and not p.can_see_client(body.client_id):
         raise HTTPException(403, "client not permitted")
     m = UptimeMonitor(
-        name=body.name, url=body.url, method=body.method, timeout_seconds=body.timeout_seconds,
+        name=body.name, url=body.url, method=body.method, category=body.category,
+        timeout_seconds=body.timeout_seconds,
         expected_status=body.expected_status, headers=body.headers, tags=body.tags,
         notify_channels=body.notify_channels, enabled=body.enabled, fail_threshold=body.fail_threshold,
         client_id=body.client_id, created_by=p.label,
@@ -128,7 +155,8 @@ def create_monitor(body: MonitorIn, p: Principal = Depends(require("uptime.write
 @router.get("/monitors/{mid}")
 def get_monitor(mid: str, p: Principal = Depends(require("uptime.read")), db: Session = Depends(get_db), include_checks: bool = True) -> dict[str, Any]:
     m = scoped_get(db, UptimeMonitor, mid, p)
-    d = monitor_out(m)
+    names = _resolve_creators(db, {m.created_by} if m.created_by else set())
+    d = monitor_out(m, names)
     d["check_retention_days"] = get_setting(db, "uptime_check_retention_days")
     d["summary_retention_days"] = get_setting(db, "uptime_summary_retention_days")
     if not include_checks:
@@ -146,6 +174,7 @@ class MonitorPatch(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=200)
     url: str | None = Field(default=None, min_length=8, max_length=2000)
     method: Literal["HEAD", "GET"] | None = None
+    category: str | None = Field(default=None, max_length=50)
     timeout_seconds: int | None = Field(default=None, ge=1, le=30)
     expected_status: int | None = Field(default=None, ge=100, le=599)
     headers: dict[str, str] | None = None

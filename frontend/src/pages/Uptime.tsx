@@ -1,19 +1,19 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, ArrowUpRight, CheckCircle2, Clock, Edit3, ExternalLink, Globe, Pause, Plus, Save, Wifi, X, XCircle } from 'lucide-react';
+import { AlertTriangle, ArrowUpRight, CheckCircle2, ChevronDown, ChevronRight, Clock, Edit3, ExternalLink, Globe, Pause, Plus, Save, Trash2, Wifi, X, XCircle } from 'lucide-react';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { Drawer, Empty, ErrorBox, Loading, PageHead, SearchBox } from '../components/ui';
-import { get, patch as apiPatch, post } from '../lib/api';
+import { del, get, patch as apiPatch, post } from '../lib/api';
 import { ago, SEVERITIES } from '../lib/format';
 import { REFRESH_MS } from '../lib/refresh';
 
 type Monitor = {
-  id: string; name: string; url: string; method: string;
+  id: string; name: string; url: string; method: string; category: string;
   interval_seconds: number; timeout_seconds: number; expected_status: number;
   headers: Record<string, string>; tags: string[]; notify_channels: string[];
   enabled: boolean; status: 'up' | 'down' | 'degraded' | 'unknown';
   last_checked_at: string | null; last_status_change: string | null;
   consecutive_failures: number; fail_threshold: number;
-  client_id: string | null; created_by: string | null;
+  client_id: string | null; created_by: string | null; created_by_name: string | null;
   created_at: string; updated_at: string;
 };
 type Check = { id: string; monitor_id: string; status: string; status_code: number | null; response_time_ms: number | null; error: string | null; checked_at: string };
@@ -47,6 +47,22 @@ function getSeverity(m: Monitor): Severity {
   if (m.status === 'down') return 'high';
   if (m.status === 'degraded') return 'medium';
   return 'low';
+}
+
+function groupByCategory(monitors: Monitor[], order: string[]): { category: string; monitors: Monitor[] }[] {
+  const groups = new Map<string, Monitor[]>();
+  for (const m of monitors) {
+    const cat = m.category || 'Uncategorized';
+    if (!groups.has(cat)) groups.set(cat, []);
+    groups.get(cat)!.push(m);
+  }
+  return [...groups.entries()]
+    .sort(([a], [b]) => {
+      const ai = order.indexOf(a);
+      const bi = order.indexOf(b);
+      return (ai === -1 ? 999 : ai) - (bi === -1 ? 999 : bi);
+    })
+    .map(([category, monitors]) => ({ category, monitors }));
 }
 
 function MonitorTags({ tags }: { tags: string[] }) {
@@ -333,8 +349,13 @@ export default function Uptime() {
     queryFn: () => get<PagedMonitors>('/api/uptime/monitors', { status: filter || undefined, q: search || undefined, limit: 200 }),
     refetchInterval: REFRESH_MS,
   });
+  const categoriesQ = useQuery({ queryKey: ['uptime-categories'], queryFn: () => get<string[]>('/api/uptime/categories') });
+  const categoryOrder = useMemo(() => [...(categoriesQ.data ?? []), 'Uncategorized'], [categoriesQ.data]);
 
   const rows = useMemo(() => monitorsQ.data?.items ?? [], [monitorsQ.data]);
+  const grouped = useMemo(() => groupByCategory(rows, categoryOrder), [rows, categoryOrder]);
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const toggleCat = (cat: string) => setCollapsed((c) => ({ ...c, [cat]: !c[cat] }));
   const selMonitor = sel ? rows.find((m) => m.id === sel) : null;
 
   if (summaryQ.isLoading || monitorsQ.isLoading) return <><PageHead title="Uptime Monitoring" sub="Website availability and response times." /><Loading /></>;
@@ -371,73 +392,97 @@ export default function Uptime() {
       </div>
 
       {rows.length === 0 ? <Empty>No monitors match this filter.</Empty> : view === 'cards' ? (
-        <div className="uptime-grid">
-          {rows.map((m, i) => {
-            const meta = STATUS_META[m.status] ?? STATUS_META.unknown;
-            const pct = uptimePercent(m);
-            const sev = getSeverity(m);
-            const sevMeta = SEVERITY_META[sev];
+        <div className="uptime-category-groups">
+          {grouped.map((group) => {
+            const isCollapsed = collapsed[group.category];
+            const upCount = group.monitors.filter((m) => m.status === 'up').length;
+            const downCount = group.monitors.filter((m) => m.status === 'down').length;
             return (
-              <button
-                key={m.id} type="button" className="uptime-card" data-status={m.status} data-severity={sev}
-                style={{ '--_accent': meta.color, animationDelay: `${i * 40}ms` } as React.CSSProperties}
-                onClick={() => setSel(m.id)}
-              >
-                <div className="uptime-card-header">
-                  <span className="uptime-card-status" style={{ background: meta.bg, color: meta.color }}>
-                    <span className="uptime-status-dot" />{meta.label}
+              <div key={group.category} className="uptime-category-section">
+                <button
+                  type="button" className="uptime-category-header"
+                  onClick={() => toggleCat(group.category)}
+                >
+                  {isCollapsed ? <ChevronRight size={16} /> : <ChevronDown size={16} />}
+                  <span className="uptime-category-title">{group.category}</span>
+                  <span className="uptime-category-count">{group.monitors.length} monitor{group.monitors.length !== 1 ? 's' : ''}</span>
+                  <span className="uptime-category-stats">
+                    {upCount > 0 && <span style={{ color: 'var(--ok)' }}>{upCount} up</span>}
+                    {downCount > 0 && <span style={{ color: 'var(--bad)' }}>{downCount} down</span>}
                   </span>
-                  <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                    {sev !== 'low' && (
-                      <span className="uptime-severity-badge" style={{ background: sevMeta.bg, color: sevMeta.color, borderColor: sevMeta.color }}>
-                        {sevMeta.label}
-                      </span>
-                    )}
-                    <span className="uptime-card-type"><Wifi size={11} />{m.method}</span>
-                  </div>
-                </div>
-                <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div className="uptime-card-name">{m.name}</div>
-                    <div className="uptime-card-url">{m.url}</div>
-                  </div>
-                  <UptimeRing pct={pct} color={meta.color} size={52} />
-                </div>
+                </button>
+                {!isCollapsed && (
+                  <div className="uptime-grid">
+                    {group.monitors.map((m, i) => {
+                      const meta = STATUS_META[m.status] ?? STATUS_META.unknown;
+                      const pct = uptimePercent(m);
+                      const sev = getSeverity(m);
+                      const sevMeta = SEVERITY_META[sev];
+                      return (
+                        <button
+                          key={m.id} type="button" className="uptime-card" data-status={m.status} data-severity={sev}
+                          style={{ '--_accent': meta.color, animationDelay: `${i * 40}ms` } as React.CSSProperties}
+                          onClick={() => setSel(m.id)}
+                        >
+                          <div className="uptime-card-header">
+                            <span className="uptime-card-status" style={{ background: meta.bg, color: meta.color }}>
+                              <span className="uptime-status-dot" />{meta.label}
+                            </span>
+                            <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                              {sev !== 'low' && (
+                                <span className="uptime-severity-badge" style={{ background: sevMeta.bg, color: sevMeta.color, borderColor: sevMeta.color }}>
+                                  {sevMeta.label}
+                                </span>
+                              )}
+                              <span className="uptime-card-type"><Wifi size={11} />{m.method}</span>
+                            </div>
+                          </div>
+                          <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
+                            <div style={{ flex: 1, minWidth: 0 }}>
+                              <div className="uptime-card-name">{m.name}</div>
+                              <div className="uptime-card-url">{m.url}</div>
+                            </div>
+                            <UptimeRing pct={pct} color={meta.color} size={52} />
+                          </div>
 
-                {/* Status duration — the key missing info */}
-                <div className="uptime-status-duration">
-                  <Clock size={11} />
-                  <span>
-                    {m.status === 'up' ? 'Up for ' : m.status === 'down' ? 'Down for ' : m.status === 'degraded' ? 'Degraded for ' : 'Unknown for '}
-                    <strong>{durationSince(m.last_status_change)}</strong>
-                  </span>
-                  {m.last_checked_at && (
-                    <span style={{ marginLeft: 'auto', opacity: 0.6 }}>checked {ago(m.last_checked_at)}</span>
-                  )}
-                </div>
+                          <div className="uptime-status-duration">
+                            <Clock size={11} />
+                            <span>
+                              {m.status === 'up' ? 'Up for ' : m.status === 'down' ? 'Down for ' : m.status === 'degraded' ? 'Degraded for ' : 'Unknown for '}
+                              <strong>{durationSince(m.last_status_change)}</strong>
+                            </span>
+                            {m.last_checked_at && (
+                              <span style={{ marginLeft: 'auto', opacity: 0.6 }}>checked {ago(m.last_checked_at)}</span>
+                            )}
+                          </div>
 
-                <MiniStatusBar status={m.status} failures={m.consecutive_failures} />
+                          <MiniStatusBar status={m.status} failures={m.consecutive_failures} />
 
-                <div className="uptime-card-stats">
-                  <div><small>Interval</small><strong>{m.interval_seconds}s</strong></div>
-                  <div><small>Failures</small><strong style={{ color: m.consecutive_failures ? 'var(--bad)' : 'var(--ok)' }}>{m.consecutive_failures}/{m.fail_threshold}</strong></div>
-                  <div><small>Timeout</small><strong>{m.timeout_seconds}s</strong></div>
-                  <div><small>Expected</small><strong>{m.expected_status}</strong></div>
-                </div>
-                {m.tags.length > 0 && <MonitorTags tags={m.tags} />}
-                {m.consecutive_failures >= m.fail_threshold && (
-                  <div className="uptime-card-cert-warn">
-                    <AlertTriangle size={13} /> Failure threshold reached — alerting active
+                          <div className="uptime-card-stats">
+                            <div><small>Interval</small><strong>{m.interval_seconds}s</strong></div>
+                            <div><small>Failures</small><strong style={{ color: m.consecutive_failures ? 'var(--bad)' : 'var(--ok)' }}>{m.consecutive_failures}/{m.fail_threshold}</strong></div>
+                            <div><small>Timeout</small><strong>{m.timeout_seconds}s</strong></div>
+                            <div><small>Expected</small><strong>{m.expected_status}</strong></div>
+                          </div>
+                          {m.tags.length > 0 && <MonitorTags tags={m.tags} />}
+                          {m.consecutive_failures >= m.fail_threshold && (
+                            <div className="uptime-card-cert-warn">
+                              <AlertTriangle size={13} /> Failure threshold reached — alerting active
+                            </div>
+                          )}
+                        </button>
+                      );
+                    })}
                   </div>
                 )}
-              </button>
+              </div>
             );
           })}
         </div>
       ) : (
         <div className="table-wrap">
           <table>
-            <thead><tr><th>Status</th><th>Severity</th><th>Name</th><th>URL</th><th>Since</th><th>Failures</th><th>Last check</th><th>Tags</th></tr></thead>
+            <thead><tr><th>Status</th><th>Severity</th><th>Category</th><th>Name</th><th>URL</th><th>Since</th><th>Failures</th><th>Last check</th><th>Tags</th></tr></thead>
             <tbody>{rows.map((m) => {
               const meta = STATUS_META[m.status] ?? STATUS_META.unknown;
               const sev = getSeverity(m);
@@ -446,6 +491,7 @@ export default function Uptime() {
                 <tr key={m.id} tabIndex={0} style={{ cursor: 'pointer' }} onClick={() => setSel(m.id)} onKeyDown={(e) => e.key === 'Enter' && setSel(m.id)}>
                   <td><span className="row" style={{ gap: 6, alignItems: 'center' }}><meta.icon size={14} style={{ color: meta.color }} />{meta.label}</span></td>
                   <td><span className="uptime-severity-badge" style={{ background: sevMeta.bg, color: sevMeta.color, borderColor: sevMeta.color }}>{sevMeta.label}</span></td>
+                  <td><span className="uptime-tag">{m.category || 'Uncategorized'}</span></td>
                   <td style={{ fontWeight: 600 }}>{m.name}</td>
                   <td style={{ maxWidth: 260, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontFamily: 'var(--font-mono)', fontSize: 12 }}>{m.url}</td>
                   <td style={{ fontSize: 12 }}>{durationSince(m.last_status_change)}</td>
@@ -459,27 +505,28 @@ export default function Uptime() {
         </div>
       )}
 
-      {selMonitor && <MonitorDrawer monitor={selMonitor} onClose={() => setSel(null)} />}
-      {showCreate && <CreateMonitorDrawer onClose={() => setShowCreate(false)} />}
+      {selMonitor && <MonitorDrawer monitor={selMonitor} categories={categoryOrder} onClose={() => setSel(null)} />}
+      {showCreate && <CreateMonitorDrawer categories={categoryOrder} onClose={() => setShowCreate(false)} />}
     </>
   );
 }
 
 /* ---- Editable drawer ---- */
 type EditState = {
-  name: string; url: string; method: string;
+  name: string; url: string; method: string; category: string;
   timeout_seconds: number; expected_status: number;
   interval_seconds: number; fail_threshold: number;
   enabled: boolean; tags: string;
 };
 
-function MonitorDrawer({ monitor: m, onClose }: { monitor: Monitor; onClose: () => void }) {
+function MonitorDrawer({ monitor: m, categories, onClose }: { monitor: Monitor; categories: string[]; onClose: () => void }) {
   const meta = STATUS_META[m.status] ?? STATUS_META.unknown;
   const pct = uptimePercent(m);
   const qc = useQueryClient();
   const [editing, setEditing] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [form, setForm] = useState<EditState>({
-    name: m.name, url: m.url, method: m.method,
+    name: m.name, url: m.url, method: m.method, category: m.category || 'Uncategorized',
     timeout_seconds: m.timeout_seconds, expected_status: m.expected_status,
     interval_seconds: m.interval_seconds, fail_threshold: m.fail_threshold,
     enabled: m.enabled, tags: m.tags.join(', '),
@@ -501,9 +548,18 @@ function MonitorDrawer({ monitor: m, onClose }: { monitor: Monitor; onClose: () 
     },
   });
 
+  const deleteMut = useMutation({
+    mutationFn: () => del(`/api/uptime/monitors/${m.id}`),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['uptime-monitors'] });
+      qc.invalidateQueries({ queryKey: ['uptime-summary'] });
+      onClose();
+    },
+  });
+
   const startEdit = useCallback(() => {
     setForm({
-      name: m.name, url: m.url, method: m.method,
+      name: m.name, url: m.url, method: m.method, category: m.category || 'Uncategorized',
       timeout_seconds: m.timeout_seconds, expected_status: m.expected_status,
       interval_seconds: m.interval_seconds, fail_threshold: m.fail_threshold,
       enabled: m.enabled, tags: m.tags.join(', '),
@@ -514,7 +570,7 @@ function MonitorDrawer({ monitor: m, onClose }: { monitor: Monitor; onClose: () 
   const save = () => {
     const tags = form.tags.split(',').map((t) => t.trim()).filter(Boolean);
     mutation.mutate({
-      name: form.name, url: form.url, method: form.method,
+      name: form.name, url: form.url, method: form.method, category: form.category,
       timeout_seconds: form.timeout_seconds, expected_status: form.expected_status,
       fail_threshold: form.fail_threshold, enabled: form.enabled, tags,
     });
@@ -542,9 +598,14 @@ function MonitorDrawer({ monitor: m, onClose }: { monitor: Monitor; onClose: () 
             ) : null; })()}
             <span style={{ fontSize: 11, color: 'var(--muted)' }}>for {durationSince(m.last_status_change)}</span>
             {!editing && (
-              <button className="btn small" onClick={startEdit} style={{ marginLeft: 'auto' }}>
-                <Edit3 size={13} /> Edit
-              </button>
+              <div style={{ display: 'flex', gap: 6, marginLeft: 'auto' }}>
+                <button className="btn small" onClick={startEdit}>
+                  <Edit3 size={13} /> Edit
+                </button>
+                <button className="btn small" onClick={() => setConfirmDelete(true)} style={{ color: 'var(--bad)' }}>
+                  <Trash2 size={13} />
+                </button>
+              </div>
             )}
           </div>
           <a href={m.url} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--accent)', display: 'flex', alignItems: 'center', gap: 4, fontSize: 13, fontFamily: 'var(--font-mono)', wordBreak: 'break-all' }}>
@@ -552,6 +613,21 @@ function MonitorDrawer({ monitor: m, onClose }: { monitor: Monitor; onClose: () 
           </a>
         </div>
       </div>
+
+      {confirmDelete && (
+        <div style={{ marginBottom: 16, padding: 14, background: 'var(--bad-bg)', borderRadius: 8, border: '1px solid var(--bad)' }}>
+          <strong style={{ color: 'var(--bad)', fontSize: 13 }}>Delete "{m.name}"?</strong>
+          <p style={{ fontSize: 12, color: 'var(--muted)', margin: '6px 0 10px' }}>This will permanently remove this monitor and all its check history. This action cannot be undone.</p>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button className="btn small" onClick={() => deleteMut.mutate()} disabled={deleteMut.isPending}
+              style={{ background: 'var(--bad)', color: '#fff', border: 'none' }}>
+              <Trash2 size={13} /> {deleteMut.isPending ? 'Deleting…' : 'Delete'}
+            </button>
+            <button className="btn small" onClick={() => setConfirmDelete(false)} disabled={deleteMut.isPending}>Cancel</button>
+          </div>
+          {deleteMut.isError && <div style={{ color: 'var(--bad)', fontSize: 12, marginTop: 8 }}>Failed: {String((deleteMut.error as Error)?.message ?? deleteMut.error)}</div>}
+        </div>
+      )}
 
       {/* 24h stats strip */}
       {checks.length > 0 && (
@@ -580,6 +656,11 @@ function MonitorDrawer({ monitor: m, onClose }: { monitor: Monitor; onClose: () 
         <div className="uptime-edit-form">
           <label>Name<input type="text" value={form.name} onChange={(e) => set('name', e.target.value)} /></label>
           <label>URL<input type="url" value={form.url} onChange={(e) => set('url', e.target.value)} /></label>
+          <label>Category
+            <select value={form.category} onChange={(e) => set('category', e.target.value)}>
+              {categories.map((c) => <option key={c} value={c}>{c}</option>)}
+            </select>
+          </label>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
             <label>Method
               <select value={form.method} onChange={(e) => set('method', e.target.value)}>
@@ -611,6 +692,7 @@ function MonitorDrawer({ monitor: m, onClose }: { monitor: Monitor; onClose: () 
         </div>
       ) : (
         <dl className="kv">
+          <dt>Category</dt><dd>{m.category || 'Uncategorized'}</dd>
           <dt>Method</dt><dd>{m.method}</dd>
           <dt>Expected status</dt><dd>{m.expected_status}</dd>
           <dt>Interval</dt><dd>{m.interval_seconds}s</dd>
@@ -654,26 +736,27 @@ function MonitorDrawer({ monitor: m, onClose }: { monitor: Monitor; onClose: () 
         <dt>Status since</dt><dd>{m.last_status_change ? new Date(m.last_status_change).toLocaleString() : 'Never'}</dd>
         <dt>Created</dt><dd>{ago(m.created_at)}</dd>
         <dt>Updated</dt><dd>{ago(m.updated_at)}</dd>
-        {m.created_by && <><dt>Created by</dt><dd>{m.created_by}</dd></>}
+        {m.created_by && <><dt>Created by</dt><dd>{m.created_by_name || m.created_by}</dd></>}
       </dl>
+
     </Drawer>
   );
 }
 
 /* ---- Create monitor drawer ---- */
 type CreateForm = {
-  name: string; url: string; method: string;
+  name: string; url: string; method: string; category: string;
   timeout_seconds: number; expected_status: number;
   fail_threshold: number; enabled: boolean; tags: string;
 };
 
 const CREATE_DEFAULTS: CreateForm = {
-  name: '', url: '', method: 'HEAD',
+  name: '', url: '', method: 'HEAD', category: 'Uncategorized',
   timeout_seconds: 10, expected_status: 200,
   fail_threshold: 2, enabled: true, tags: '',
 };
 
-function CreateMonitorDrawer({ onClose }: { onClose: () => void }) {
+function CreateMonitorDrawer({ categories, onClose }: { categories: string[]; onClose: () => void }) {
   const qc = useQueryClient();
   const [form, setForm] = useState<CreateForm>(CREATE_DEFAULTS);
 
@@ -689,7 +772,7 @@ function CreateMonitorDrawer({ onClose }: { onClose: () => void }) {
   const submit = () => {
     const tags = form.tags.split(',').map((t) => t.trim()).filter(Boolean);
     mutation.mutate({
-      name: form.name, url: form.url, method: form.method,
+      name: form.name, url: form.url, method: form.method, category: form.category,
       timeout_seconds: form.timeout_seconds, expected_status: form.expected_status,
       fail_threshold: form.fail_threshold, enabled: form.enabled, tags,
     });
@@ -703,6 +786,11 @@ function CreateMonitorDrawer({ onClose }: { onClose: () => void }) {
       <div className="uptime-edit-form">
         <label>Name<input type="text" value={form.name} onChange={(e) => set('name', e.target.value)} placeholder="My Website" autoFocus /></label>
         <label>URL<input type="url" value={form.url} onChange={(e) => set('url', e.target.value)} placeholder="https://example.com" /></label>
+        <label>Category
+          <select value={form.category} onChange={(e) => set('category', e.target.value)}>
+            {categories.map((c) => <option key={c} value={c}>{c}</option>)}
+          </select>
+        </label>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
           <label>Method
             <select value={form.method} onChange={(e) => set('method', e.target.value)}>

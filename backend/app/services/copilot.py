@@ -28,6 +28,8 @@ def _call_llm(system_prompt: str, user_prompt: str) -> str:
         return _call_anthropic(cfg, system_prompt, user_prompt)
     elif cfg.llm_provider == "openai":
         return _call_openai(cfg, system_prompt, user_prompt)
+    elif cfg.llm_provider == "gemini":
+        return _call_gemini(cfg, system_prompt, user_prompt)
     raise CopilotError(f"Unknown LLM provider: {cfg.llm_provider}")
 
 
@@ -45,6 +47,37 @@ def _call_anthropic(cfg: Any, system_prompt: str, user_prompt: str) -> str:
         raise CopilotError(f"Anthropic API error {resp.status_code}: {resp.text[:300]}")
     data = resp.json()
     return data.get("content", [{}])[0].get("text", "")
+
+
+def _call_gemini(cfg: Any, system_prompt: str, user_prompt: str) -> str:
+    import httpx
+
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{cfg.llm_model}:generateContent"
+    resp = httpx.post(
+        url,
+        headers={"x-goog-api-key": cfg.llm_api_key, "Content-Type": "application/json"},
+        json={
+            "system_instruction": {"parts": [{"text": system_prompt}]},
+            "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
+            "generationConfig": {
+                "maxOutputTokens": cfg.llm_max_tokens,
+                "temperature": cfg.llm_temperature,
+                "thinkingConfig": {"thinkingBudget": 0},
+            },
+        },
+        timeout=90,
+    )
+    if resp.status_code != 200:
+        raise CopilotError(f"Gemini API error {resp.status_code}: {resp.text[:300]}")
+    data = resp.json()
+    cands = data.get("candidates") or []
+    if not cands:
+        raise CopilotError("Gemini returned no response candidates (check model/quota)")
+    parts = cands[0].get("content", {}).get("parts", []) or []
+    text = "".join(p.get("text", "") for p in parts)
+    if not text.strip():
+        raise CopilotError("Gemini returned an empty response")
+    return text
 
 
 def _call_openai(cfg: Any, system_prompt: str, user_prompt: str) -> str:
@@ -217,6 +250,177 @@ Cover:
 
     response = _call_llm(SYSTEM_PROMPT, prompt)
     return {"alert_id": alert_id, "explanation": response, "model": get_settings().llm_model, "generated_at": utcnow().isoformat()}
+
+
+def _call_llm_multi(system_prompt: str, messages: list[dict[str, str]]) -> str:
+    """Call the configured LLM provider with a full conversation history."""
+    cfg = get_settings()
+    if cfg.llm_provider == "none" or not cfg.llm_api_key:
+        raise CopilotError("AI copilot not configured. Set SOC_LLM_PROVIDER and SOC_LLM_API_KEY.")
+
+    if cfg.llm_provider == "anthropic":
+        return _call_anthropic_multi(cfg, system_prompt, messages)
+    elif cfg.llm_provider == "openai":
+        return _call_openai_multi(cfg, system_prompt, messages)
+    raise CopilotError(f"Unknown LLM provider: {cfg.llm_provider}")
+
+
+def _call_anthropic_multi(cfg: Any, system_prompt: str, messages: list[dict[str, str]]) -> str:
+    import httpx
+
+    resp = httpx.post(
+        "https://api.anthropic.com/v1/messages",
+        headers={"x-api-key": cfg.llm_api_key, "anthropic-version": "2023-06-01", "content-type": "application/json"},
+        json={"model": cfg.llm_model, "max_tokens": cfg.llm_max_tokens, "temperature": cfg.llm_temperature,
+              "system": system_prompt, "messages": messages},
+        timeout=90,
+    )
+    if resp.status_code != 200:
+        raise CopilotError(f"Anthropic API error {resp.status_code}: {resp.text[:300]}")
+    data = resp.json()
+    return data.get("content", [{}])[0].get("text", "")
+
+
+def _call_openai_multi(cfg: Any, system_prompt: str, messages: list[dict[str, str]]) -> str:
+    import httpx
+
+    oai_messages = [{"role": "system", "content": system_prompt}] + messages
+    resp = httpx.post(
+        "https://api.openai.com/v1/chat/completions",
+        headers={"Authorization": f"Bearer {cfg.llm_api_key}", "Content-Type": "application/json"},
+        json={"model": cfg.llm_model, "max_tokens": cfg.llm_max_tokens, "temperature": cfg.llm_temperature,
+              "messages": oai_messages},
+        timeout=90,
+    )
+    if resp.status_code != 200:
+        raise CopilotError(f"OpenAI API error {resp.status_code}: {resp.text[:300]}")
+    data = resp.json()
+    return data.get("choices", [{}])[0].get("message", {}).get("content", "")
+
+
+CHAT_SYSTEM_PROMPT = """You are a SOC AI Assistant embedded in a Security Operations Center (SOC) platform.
+You help security analysts by answering questions, analyzing threats, and providing actionable remediation steps.
+
+Your capabilities:
+- Analyze alerts, incidents, and security events
+- Provide threat intelligence context and MITRE ATT&CK mappings
+- Suggest investigation steps and response actions
+- Generate executive summaries of security situations
+- Recommend manual remediation commands (Linux, Windows, network devices)
+- Explain security concepts to analysts of all levels
+
+When providing remediation commands:
+- Always wrap commands in markdown code blocks with the appropriate language tag
+- Include both Linux and Windows variants when applicable
+- Warn about destructive or high-impact commands
+- Explain what each command does
+
+Current SOC context will be provided with each message. Use it to give specific, actionable answers.
+Format responses in markdown. Be concise but thorough."""
+
+
+def chat(db: Session, messages: list[dict[str, str]], principal_scope) -> dict[str, Any]:
+    """Handle a chat message with full conversation context and SOC awareness."""
+    soc_context = _gather_soc_context(db, principal_scope)
+
+    enriched_messages = []
+    for i, msg in enumerate(messages):
+        if i == 0 and msg["role"] == "user":
+            enriched_messages.append({
+                "role": "user",
+                "content": f"[Current SOC Context]\n{soc_context}\n\n[User Question]\n{msg['content']}",
+            })
+        else:
+            enriched_messages.append(msg)
+
+    response = _call_llm_multi(CHAT_SYSTEM_PROMPT, enriched_messages)
+    return {"response": response, "model": get_settings().llm_model, "generated_at": utcnow().isoformat()}
+
+
+def get_soc_overview(db: Session, principal_scope) -> dict[str, Any]:
+    """Generate a comprehensive SOC overview with recommendations."""
+    from sqlalchemy import func
+
+    alert_q = select(Alert).where(principal_scope(Alert.client_id))
+    total_alerts = db.execute(select(func.count()).select_from(alert_q.subquery())).scalar_one()
+    new_alerts = db.execute(select(func.count()).select_from(alert_q.where(Alert.status == "new").subquery())).scalar_one()
+    critical_alerts = db.execute(select(func.count()).select_from(alert_q.where(Alert.severity == "critical", Alert.status.in_(["new", "acknowledged"])).subquery())).scalar_one()
+    high_alerts = db.execute(select(func.count()).select_from(alert_q.where(Alert.severity == "high", Alert.status.in_(["new", "acknowledged"])).subquery())).scalar_one()
+
+    recent_critical = db.execute(
+        select(Alert).where(principal_scope(Alert.client_id), Alert.severity.in_(["critical", "high"]), Alert.status.in_(["new", "acknowledged"]))
+        .order_by(Alert.time.desc()).limit(10)
+    ).scalars().all()
+
+    case_q = select(Case).where(principal_scope(Case.client_id))
+    open_cases = db.execute(select(func.count()).select_from(case_q.where(Case.status.in_(["open", "in_progress"])).subquery())).scalar_one()
+
+    context_parts = [
+        f"Total alerts: {total_alerts} (New: {new_alerts}, Critical open: {critical_alerts}, High open: {high_alerts})",
+        f"Open cases: {open_cases}",
+        "",
+        "Recent critical/high alerts:",
+    ]
+    for a in recent_critical:
+        context_parts.append(f"- [{a.severity.upper()}] {a.title} | Host: {a.host} | Source: {a.src_ip} | Status: {a.status} | Time: {a.time.isoformat() if a.time else 'unknown'}")
+
+    overview_context = "\n".join(context_parts)
+
+    prompt = f"""Based on the current SOC status below, provide a comprehensive security overview:
+
+{overview_context}
+
+Provide:
+1. **Situation Summary**: Current threat posture in 2-3 sentences
+2. **Critical Items**: Items requiring immediate attention, with specific alert details
+3. **Recommended Actions**: Prioritized list of actions with specific commands where applicable
+4. **Risk Assessment**: Overall risk level (Critical/High/Medium/Low) with justification
+
+For each recommended action, include:
+- What to do (specific steps)
+- Manual commands to execute (in code blocks)
+- Expected outcome
+- Priority (Immediate/Urgent/Standard)"""
+
+    response = _call_llm(SYSTEM_PROMPT, prompt)
+    return {
+        "overview": response,
+        "stats": {
+            "total_alerts": total_alerts,
+            "new_alerts": new_alerts,
+            "critical_alerts": critical_alerts,
+            "high_alerts": high_alerts,
+            "open_cases": open_cases,
+        },
+        "model": get_settings().llm_model,
+        "generated_at": utcnow().isoformat(),
+    }
+
+
+def _gather_soc_context(db: Session, principal_scope) -> str:
+    """Build a concise SOC context string for chat messages."""
+    from sqlalchemy import func
+
+    alert_q = select(Alert).where(principal_scope(Alert.client_id))
+    new_count = db.execute(select(func.count()).select_from(alert_q.where(Alert.status == "new").subquery())).scalar_one()
+    crit_count = db.execute(select(func.count()).select_from(alert_q.where(Alert.severity == "critical", Alert.status.in_(["new", "acknowledged"])).subquery())).scalar_one()
+    high_count = db.execute(select(func.count()).select_from(alert_q.where(Alert.severity == "high", Alert.status.in_(["new", "acknowledged"])).subquery())).scalar_one()
+
+    case_q = select(Case).where(principal_scope(Case.client_id))
+    open_cases = db.execute(select(func.count()).select_from(case_q.where(Case.status.in_(["open", "in_progress"])).subquery())).scalar_one()
+
+    recent = db.execute(
+        select(Alert).where(principal_scope(Alert.client_id), Alert.status.in_(["new", "acknowledged"]))
+        .order_by(Alert.severity.desc(), Alert.time.desc()).limit(5)
+    ).scalars().all()
+
+    lines = [
+        f"New alerts: {new_count} | Critical: {crit_count} | High: {high_count} | Open cases: {open_cases}",
+        "Recent open alerts:",
+    ]
+    for a in recent:
+        lines.append(f"- [{a.severity}] {a.title} (host: {a.host}, src: {a.src_ip}, rule: {a.rule_id})")
+    return "\n".join(lines)
 
 
 def _build_alert_context(alert: Alert) -> str:

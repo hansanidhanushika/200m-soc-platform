@@ -9,6 +9,7 @@ import { get } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { firstName } from '../lib/format';
 import { useLive } from '../lib/live';
+import { AICopilotChat } from './AICopilotChat';
 import { AlertPopups } from './AlertPopups';
 import { Button } from './Button';
 import { CommandPalette } from './CommandPalette';
@@ -35,6 +36,7 @@ const NAV: { group: string; items: Item[] }[] = [
     { to: '/app/ddos', label: 'DDoS Monitoring', icon: ShieldAlert, cap: 'ddos.read' },
   ] },
   { group: 'INVESTIGATE', items: [
+    { to: '/app/investigations', label: 'Investigations', icon: Target, cap: 'cases.read' },
     { to: '/app/correlation', label: 'Correlation', icon: GitMerge, cap: 'incidents.read' },
     { to: '/app/logs', label: 'Log Search', icon: ScrollText, cap: 'logs.read' },
     { to: '/app/hunting', label: 'Threat Hunting', icon: Radar, cap: 'hunts.read' },
@@ -256,6 +258,7 @@ export function Shell() {
           <div className="header-actions">
             {!home && <Button variant="ghost" className="workspace-search" aria-label="Search workspace (Ctrl+K)" aria-haspopup="dialog" aria-expanded={palette} onClick={() => setPalette(true)}><i className="workspace-search-symbol" aria-hidden="true"><Search size={17} /></i><span className="workspace-search-copy"><strong>Search workspace</strong><small>Pages · Alerts · Cases · Assets</small></span><kbd>Ctrl K</kbd></Button>}
             <span className={'demo-pill' + (live ? '' : ' off')}><Activity size={11} style={{ verticalAlign: -1, marginRight: 5 }} />{live ? 'Live' : 'Offline'}</span>
+            {can('copilot.read') && <AICopilotChat />}
             <Button variant="ghost" aria-label={dark ? 'Use light theme' : 'Use dark theme'} onClick={toggleTheme}>{dark ? <Sun size={18} /> : <Moon size={18} />}</Button>
             {can('alerts.read') && <span style={{ position: "relative", display: "inline-flex" }}><Button variant="ghost" aria-label={`Notifications${urgentAlerts ? ` (${urgentAlerts} new critical or high alert${urgentAlerts === 1 ? "" : "s"})` : ""}${pending ? ` (${pending} pending approval${pending === 1 ? "" : "s"})` : ""}`} onClick={() => setNotifOpen((v) => !v)} className="bell"><Bell size={18} /><Pulse active={urgentAlerts > 0 || pending > 0} blink={urgentAlerts > 0} /></Button>{notifOpen && <NotificationPanel onClose={() => setNotifOpen(false)} />}</span>}
             <button type="button" className="avatar workspace-account" aria-label="Open account menu" onClick={() => { setMobile(false); setAccount(true); }}>{initials(name)}</button>

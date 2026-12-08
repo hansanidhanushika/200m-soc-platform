@@ -521,6 +521,32 @@ def put_settings(body: SettingsIn, p: Principal = Depends(require_admin_step_up(
     return {k: get_setting(db, k) for k in EDITABLE}
 
 
+@router.get("/admin/uptime-categories")
+def get_uptime_categories(p: Principal = Depends(require("admin.settings")), db: Session = Depends(get_db)) -> list[str]:
+    return get_setting(db, "uptime_categories")
+
+
+class UptimeCategoriesIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    categories: list[str] = Field(min_length=1, max_length=20)
+
+
+@router.put("/admin/uptime-categories")
+def put_uptime_categories(body: UptimeCategoriesIn, p: Principal = Depends(require("admin.settings")), db: Session = Depends(get_db)) -> list[str]:
+    cleaned = []
+    for c in body.categories:
+        c = c.strip()
+        if not c or len(c) > 50:
+            raise HTTPException(400, f"invalid category: {c!r}")
+        if c not in cleaned:
+            cleaned.append(c)
+    if not cleaned:
+        raise HTTPException(400, "at least one category is required")
+    set_setting(db, "uptime_categories", cleaned)
+    audit.record(db, "settings.update", actor=p.label, actor_id=p.user.id, ip=p.ip, meta={"uptime_categories": cleaned})
+    return cleaned
+
+
 MIN_DAYS = {"alerts": 30, "cases": 180, "audit": 365, "raw_events": 7, "reports": 30}
 
 
