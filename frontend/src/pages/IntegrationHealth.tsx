@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { Activity, AlertTriangle, CheckCircle2, ExternalLink, Pause, Power, Server, Wifi, WifiOff, XCircle } from 'lucide-react';
+import { Activity, AlertTriangle, CheckCircle2, ExternalLink, Pause, Server, Wifi, WifiOff, XCircle } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Drawer, Empty, ErrorBox, Loading, PageHead, SearchBox } from '../components/ui';
 import { get } from '../lib/api';
