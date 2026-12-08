@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Summary } from '../components/manage';
 import { Empty, ErrorBox, Field, Loading, Modal, PageHead, Pager, PasswordInput, SearchBox, useToast } from '../components/ui';
 import { del, get, patch, post, put, type Page } from '../lib/api';
@@ -656,12 +656,22 @@ function MonitorCategories() {
   const q = useQuery({ queryKey: ['uptime-categories'], queryFn: () => get<string[]>('/api/admin/uptime-categories') });
   const [draft, setDraft] = useState<string[] | null>(null);
   const cats = draft ?? q.data ?? [];
-  const save = useAct(() => put('/api/admin/uptime-categories', { categories: cats }), ['uptime-categories'], 'Categories saved', () => setDraft(null));
+  const catsRef = useRef(cats);
+  catsRef.current = cats;
+  const save = useAct(() => put('/api/admin/uptime-categories', { categories: catsRef.current }), ['uptime-categories'], 'Categories saved', () => setDraft(null));
   const add = () => { setDraft([...cats, '']); };
   const remove = (i: number) => { const next = cats.filter((_, j) => j !== i); setDraft(next); };
   const update = (i: number, v: string) => { const next = [...cats]; next[i] = v; setDraft(next); };
   const move = (i: number, dir: -1 | 1) => { const next = [...cats]; [next[i], next[i + dir]] = [next[i + dir], next[i]]; setDraft(next); };
   const dirty = draft !== null;
+  const canSave = dirty && !cats.some(c => !c.trim());
+
+  useEffect(() => {
+    if (!canSave) return;
+    const id = setTimeout(() => save.mutate(undefined), 800);
+    return () => clearTimeout(id);
+  }, [draft]);
+
   return (
     <>
       <p style={{ color: 'var(--muted)' }}>Define the category labels available when creating or editing uptime monitors. Monitors assigned to a deleted category keep their label until edited.</p>
@@ -682,8 +692,8 @@ function MonitorCategories() {
       {save.error && <ErrorBox error={save.error} />}
       <div className="row" style={{ marginTop: 10 }}>
         <button className="btn small" onClick={add}>+ Add category</button>
-        <button className="btn primary" disabled={!dirty || save.isPending || cats.some(c => !c.trim())} onClick={() => save.mutate(undefined)}>Save categories</button>
-        {dirty && <button className="btn" onClick={() => setDraft(null)}>Cancel</button>}
+        {save.isPending && <span style={{ color: 'var(--muted)', fontSize: 12 }}>Saving…</span>}
+        {dirty && <button className="btn small" onClick={() => setDraft(null)}>Cancel</button>}
       </div>
     </>
   );
@@ -702,8 +712,17 @@ function Retention() {
   const ret = useQuery({ queryKey: ['retention'], queryFn: () => get<any[]>('/api/admin/retention') });
   const st = useQuery({ queryKey: ['settings'], queryFn: () => get<Record<string, number>>('/api/admin/settings') });
   const [draft, setDraft] = useState<Record<string, number>>({});
-  const saveSettings = useAct(() => put('/api/admin/settings', { values: draft }), ['settings'], 'Settings saved', () => setDraft({}));
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
+  const saveSettings = useAct(() => put('/api/admin/settings', { values: draftRef.current }), ['settings'], 'Settings saved', () => setDraft({}));
   const saveRet = useAct((a: { dataset: string; days: number; legal_hold: boolean }) => put('/api/admin/retention', a), ['retention', 'approvals'], undefined, (r) => toast(r.pending_approval ? 'Reduction sent for second-admin approval' : 'Retention updated'));
+
+  useEffect(() => {
+    if (!Object.keys(draft).length) return;
+    const id = setTimeout(() => saveSettings.mutate(undefined), 800);
+    return () => clearTimeout(id);
+  }, [draft]);
+
   return (
     <>
       <h2 style={{ marginBottom: 8 }}>Retention</h2>
@@ -730,7 +749,7 @@ function Retention() {
         </Field>;
       })}
       {saveSettings.error && <ErrorBox error={saveSettings.error} />}
-      <button className="btn primary" disabled={!Object.keys(draft).length || saveSettings.isPending} onClick={() => saveSettings.mutate(undefined)}>Save settings</button>
+      {saveSettings.isPending && <p style={{ color: 'var(--muted)', fontSize: 12 }}>Saving…</p>}
     </>
   );
 }
@@ -738,7 +757,19 @@ function Retention() {
 function RetRow({ r, onSave }: { r: any; onSave: (days: number, hold: boolean) => void }) {
   const [days, setDays] = useState<number>(r.days);
   const [hold, setHold] = useState<boolean>(r.legal_hold);
-  return <tr><td>{titleCase(r.dataset)}</td><td><input type="number" aria-label={`${r.dataset} days`} min={r.min_days} style={{ width: 90 }} value={days} onChange={(e) => setDays(Number(e.target.value))} /></td><td>{r.min_days}</td><td><input type="checkbox" aria-label={`${r.dataset} legal hold`} checked={hold} onChange={(e) => setHold(e.target.checked)} /></td><td><button className="btn small" disabled={days === r.days && hold === r.legal_hold} onClick={() => onSave(days, hold)}>Save</button></td></tr>;
+  const dirty = days !== r.days || hold !== r.legal_hold;
+  const daysRef = useRef(days);
+  const holdRef = useRef(hold);
+  daysRef.current = days;
+  holdRef.current = hold;
+
+  useEffect(() => {
+    if (!dirty) return;
+    const id = setTimeout(() => onSave(daysRef.current, holdRef.current), 800);
+    return () => clearTimeout(id);
+  }, [days, hold, dirty]);
+
+  return <tr><td>{titleCase(r.dataset)}</td><td><input type="number" aria-label={`${r.dataset} days`} min={r.min_days} style={{ width: 90 }} value={days} onChange={(e) => setDays(Number(e.target.value))} /></td><td>{r.min_days}</td><td><input type="checkbox" aria-label={`${r.dataset} legal hold`} checked={hold} onChange={(e) => setHold(e.target.checked)} /></td><td>{dirty && <span style={{ color: 'var(--muted)', fontSize: 11 }}>Saving…</span>}</td></tr>;
 }
 
 function Health() {
