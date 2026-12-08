@@ -170,7 +170,26 @@ services:
     tmpfs: [/tmp]
     <<: *hardening
 
-volumes: { pgdata: {}, kcdata: {}, redisdata: {}, reports: {}, calderaconf: {}, calderadata: {} }
+  caddy:
+    image: caddy:2-alpine
+    profiles: [ssl]
+    restart: unless-stopped
+    depends_on: [web]
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"   # HTTP/3
+    environment:
+      SOC_DOMAIN: ${SOC_DOMAIN:-soc.zeit26.com}
+    volumes:
+      - ./deploy/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data      # TLS certificates
+      - caddy_config:/config
+    networks: [edge]
+    <<: *hardening
+    cap_add: [NET_BIND_SERVICE]
+
+volumes: { pgdata: {}, kcdata: {}, redisdata: {}, reports: {}, calderaconf: {}, calderadata: {}, caddy_data: {}, caddy_config: {} }
 networks:
   internal: { internal: true }   # no outside access: databases, Redis, service-to-service
   edge: {}                       # only used to publish ports on the host
