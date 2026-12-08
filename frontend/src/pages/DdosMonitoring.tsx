@@ -227,7 +227,111 @@ function ProviderDrawer({ id, onClose }: { id: string | 'new'; onClose: () => vo
         {test.isSuccess && <div className="success-msg"><CheckCircle2 size={14} /> Connection successful</div>}
         {test.error && <div className="error" role="alert">{test.error instanceof Error ? test.error.message : 'Test failed'}</div>}
       </form>
+
+      {!isNew && <TrafficChart providerId={id} />}
     </Drawer>
+  );
+}
+
+function fmtBpsLabel(v: number): string {
+  if (v >= 1e9) return `${(v / 1e9).toFixed(1)}Gbps`;
+  if (v >= 1e6) return `${(v / 1e6).toFixed(0)}Mbps`;
+  if (v >= 1e3) return `${(v / 1e3).toFixed(0)}Kbps`;
+  return `${v}bps`;
+}
+
+function TrafficChart({ providerId }: { providerId: string }) {
+  const { data, isLoading } = useQuery<{ time: string; bps_in: number; bps_out: number }[]>({
+    queryKey: ['ddos-traffic', providerId],
+    queryFn: () => get(`/api/ddos/providers/${providerId}/traffic`),
+    refetchInterval: 300_000,
+  });
+  const [hover, setHover] = useState<number | null>(null);
+
+  if (isLoading) return <div style={{ padding: '16px 0' }}><Loading /></div>;
+  if (!data || data.length === 0) {
+    return (
+      <div style={{ borderTop: '1px solid var(--border)', marginTop: 16, paddingTop: 16 }}>
+        <h3 style={{ margin: '0 0 8px', fontSize: 14 }}>Network Traffic</h3>
+        <p style={{ color: 'var(--muted)', fontSize: 13 }}>No traffic data recorded yet.</p>
+      </div>
+    );
+  }
+
+  const sorted = [...data].sort((a, b) => new Date(a.time).getTime() - new Date(b.time).getTime());
+  const vals = sorted.map((d) => d.bps_in);
+  const max = Math.max(...vals, 1) * 1.1;
+
+  const w = 520, h = 160, px = 48, py = 16;
+  const plotW = w - px * 2, plotH = h - py * 2;
+  const tMin = new Date(sorted[0].time).getTime();
+  const tMax = new Date(sorted[sorted.length - 1].time).getTime();
+  const tRange = tMax - tMin || 1;
+  const yPos = (v: number) => py + plotH * (1 - v / max);
+  const xPos = (t: string) => px + ((new Date(t).getTime() - tMin) / tRange) * plotW;
+
+  const points = sorted.map((d, i) => ({ x: xPos(d.time), y: yPos(vals[i]), bps_in: vals[i], bps_out: d.bps_out, time: d.time }));
+  const line = points.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+  const area = `${line} L${points[points.length - 1].x.toFixed(1)},${h - py} L${points[0].x.toFixed(1)},${h - py} Z`;
+
+  const spanHours = tRange / 3_600_000;
+  const fmtLabel = (ms: number) => {
+    const d = new Date(ms);
+    if (spanHours > 48) {
+      const mon = d.toLocaleString('en', { month: 'short' });
+      return `${mon} ${d.getDate()}`;
+    }
+    const hh = String(d.getHours()).padStart(2, '0');
+    const mm = String(d.getMinutes()).padStart(2, '0');
+    return `${hh}:${mm}`;
+  };
+  const timeLabels = [0, 0.25, 0.5, 0.75, 1].map((f) => ({
+    x: px + f * plotW,
+    label: fmtLabel(tMin + f * tRange),
+  }));
+
+  return (
+    <div style={{ borderTop: '1px solid var(--border)', marginTop: 16, paddingTop: 16 }}>
+      <h3 style={{ margin: '0 0 8px', fontSize: 14 }}>Network Traffic</h3>
+      <div style={{ position: 'relative' }}>
+        <svg width="100%" viewBox={`0 0 ${w} ${h}`} style={{ display: 'block', overflow: 'visible' }}>
+          <defs>
+            <linearGradient id="traffic-grad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="var(--accent)" stopOpacity={0.25} />
+              <stop offset="100%" stopColor="var(--accent)" stopOpacity={0.02} />
+            </linearGradient>
+          </defs>
+          {[0, 0.25, 0.5, 0.75, 1].map((f) => (
+            <g key={f}>
+              <line x1={px} y1={py + plotH * (1 - f)} x2={w - px} y2={py + plotH * (1 - f)} stroke="var(--border)" strokeWidth={0.5} strokeDasharray="3,3" />
+              <text x={px - 6} y={py + plotH * (1 - f) + 3} fill="var(--muted)" fontSize={8} textAnchor="end" fontFamily="var(--font-mono)">{fmtBpsLabel(Math.round(max * f))}</text>
+            </g>
+          ))}
+          {timeLabels.map((tl, i) => (
+            <text key={i} x={tl.x} y={h - 2} fill="var(--muted)" fontSize={8} textAnchor="middle" fontFamily="var(--font-mono)">{tl.label}</text>
+          ))}
+          <path d={area} fill="url(#traffic-grad)" />
+          <path d={line} fill="none" stroke="var(--accent)" strokeWidth={1.5} strokeLinejoin="round" />
+          {hover != null && points[hover] && (
+            <line x1={points[hover].x} y1={py} x2={points[hover].x} y2={h - py} stroke="var(--muted)" strokeWidth={0.5} strokeDasharray="3,3" />
+          )}
+          {points.map((p, i) => (
+            <circle key={i} cx={p.x} cy={p.y} r={hover === i ? 5 : 2}
+              fill="var(--accent)" stroke="var(--surface)" strokeWidth={hover === i ? 2 : 1}
+              style={{ cursor: 'pointer', transition: 'r .12s' }}
+              onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(null)}
+            />
+          ))}
+        </svg>
+        {hover != null && points[hover] && (
+          <div className="uptime-chart-tooltip" style={{ left: `${(points[hover].x / w) * 100}%`, top: `${(points[hover].y / h) * 100 - 8}%` }}>
+            <strong style={{ color: 'var(--accent)' }}>In: {fmtBpsLabel(points[hover].bps_in)}</strong>
+            <small>Out: {fmtBpsLabel(points[hover].bps_out)}</small>
+            <small>{new Date(points[hover].time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</small>
+          </div>
+        )}
+      </div>
+    </div>
   );
 }
 
