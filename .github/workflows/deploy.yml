@@ -54,35 +54,63 @@ jobs:
 
   deploy:
     needs: build-and-push
-    runs-on: self-hosted
+    runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: read
     steps:
-      - uses: actions/checkout@v4
+      - name: Set up SSH
+        env:
+          SSH_KEY: ${{ secrets.SERVER_SSH_KEY }}
+          SERVER_HOST: ${{ secrets.SERVER_HOST }}
+        run: |
+          mkdir -p ~/.ssh
+          echo "$SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -t ed25519,rsa "$SERVER_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+
       - name: Pull new images and restart
         env:
-          BACKEND_IMAGE: ghcr.io/${{ needs.build-and-push.outputs.image_owner }}/soc-backend:latest
-          WEB_IMAGE: ghcr.io/${{ needs.build-and-push.outputs.image_owner }}/soc-web:latest
+          SERVER_HOST: ${{ secrets.SERVER_HOST }}
+          SERVER_USER: ${{ secrets.SERVER_USER }}
+          APP_DIR: ${{ secrets.SERVER_APP_DIR }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_USER: ${{ github.actor }}
         run: |
           set -e
-          cd ~/soc-platform
-          git pull origin main
-          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
-          trap 'docker logout ghcr.io >/dev/null 2>&1' EXIT
-          BACKEND_IMAGE=$BACKEND_IMAGE WEB_IMAGE=$WEB_IMAGE docker compose pull backend web
-          BACKEND_IMAGE=$BACKEND_IMAGE WEB_IMAGE=$WEB_IMAGE docker compose up -d --force-recreate --remove-orphans
-          docker image prune -f
+          SSH="ssh -i ~/.ssh/deploy_key ${SERVER_USER}@${SERVER_HOST}"
+
+          echo "--- Logging into GHCR on remote ---"
+          $SSH "powershell -Command \"echo '${GHCR_TOKEN}' | docker login ghcr.io -u '${GHCR_USER}' --password-stdin\""
+
+          echo "--- Pulling new images ---"
+          $SSH "powershell -Command \"cd '${APP_DIR}'; docker compose pull backend web\""
+
+          echo "--- Restarting containers ---"
+          $SSH "powershell -Command \"cd '${APP_DIR}'; docker compose up -d --force-recreate backend web\""
+
+          echo "--- Cleaning up old images ---"
+          $SSH "docker image prune -f"
+
+          echo "--- Logging out of GHCR ---"
+          $SSH "docker logout ghcr.io" || true
+
       - name: Verify backend health
+        env:
+          SERVER_HOST: ${{ secrets.SERVER_HOST }}
+          SERVER_USER: ${{ secrets.SERVER_USER }}
+          APP_DIR: ${{ secrets.SERVER_APP_DIR }}
         run: |
-          cd ~/soc-platform
+          set -e
+          SSH="ssh -i ~/.ssh/deploy_key ${SERVER_USER}@${SERVER_HOST}"
+
           echo "--- Container status ---"
-          docker compose ps
+          $SSH "powershell -Command \"cd '${APP_DIR}'; docker compose ps\""
           echo ""
           echo "--- Waiting for backend health (up to 90s) ---"
           for i in $(seq 1 18); do
-            status=$(docker inspect --format='{{.State.Health.Status}}' soc-backend-1 2>/dev/null || echo "unknown")
-            if [ "$status" = "healthy" ]; then
+            status=$($SSH "docker inspect --format='{{.State.Health.Status}}' soc-backend-1" 2>/dev/null || echo "unknown")
+            if echo "$status" | grep -q "healthy"; then
               echo "Backend healthy after $((i * 5))s"
               exit 0
             fi
@@ -91,5 +119,5 @@ jobs:
           done
           echo "Backend NOT healthy after 90s — dumping logs:"
           echo "--- Backend logs (last 80 lines) ---"
-          docker compose logs backend --tail 80 --no-color
+          $SSH "powershell -Command \"cd '${APP_DIR}'; docker compose logs backend --tail 80 --no-color\""
           exit 1
