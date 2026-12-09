@@ -114,14 +114,11 @@ function ProviderCard({ provider, onClick }: { provider: Provider; onClick: () =
   return (
     <button className="uptime-card" data-status={isConnected ? 'up' : provider.status === 'error' ? 'down' : undefined} onClick={onClick} type="button">
       <div className="uptime-card-header">
-        <span className="uptime-card-status" style={{ background: meta.bg, color: meta.color }}>
-          <meta.icon size={13} />{meta.label}
-        </span>
+        <span className="uptime-card-name">{provider.name}</span>
         <span className={`integration-conn-badge${isConnected ? ' connected' : ' disconnected'}`}>
           {isConnected ? <><Wifi size={12} />Connected</> : <><WifiOff size={12} />Disconnected</>}
         </span>
       </div>
-      <div className="uptime-card-name">{provider.name}</div>
       <div className="uptime-card-url">{provider.provider_type} — {provider.api_url || 'No URL configured'}</div>
       <div className="uptime-card-meta">
         {provider.last_check_at && <span>Last check: {ago(provider.last_check_at)}</span>}
