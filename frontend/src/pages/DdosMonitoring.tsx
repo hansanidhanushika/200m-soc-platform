@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, CheckCircle2, Cloud, Plus, Save, Shield, Trash2, Wifi, WifiOff, X, Zap } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Plus, Save, Shield, Trash2, Wifi, WifiOff, X, Zap } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Drawer, Empty, ErrorBox, Loading, PageHead, SearchBox } from '../components/ui';
 import { del, get, patch as apiPatch, post } from '../lib/api';
@@ -37,11 +37,6 @@ const PROVIDER_TYPES = [
   { value: 'custom', label: 'Custom' },
 ];
 
-const STATUS_META: Record<string, { color: string; bg: string; icon: typeof CheckCircle2; label: string }> = {
-  connected: { color: 'var(--ok)', bg: 'var(--ok-bg)', icon: CheckCircle2, label: 'Connected' },
-  error: { color: 'var(--bad)', bg: 'var(--bad-bg)', icon: AlertTriangle, label: 'Error' },
-  draft: { color: 'var(--muted)', bg: 'var(--soft)', icon: Cloud, label: 'Draft' },
-};
 
 const SEVERITY_META: Record<string, { label: string; color: string; bg: string }> = {
   critical: { label: 'Critical', color: '#ef4444', bg: 'rgba(239,68,68,.12)' },
