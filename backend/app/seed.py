@@ -4,7 +4,7 @@ from __future__ import annotations
 import random
 from datetime import timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from .config import get_settings
@@ -286,7 +286,7 @@ def _seed_ddos_traffic(db: Session) -> None:
         ).scalar_one_or_none()
         if latest and (utcnow() - latest).total_seconds() < 6 * 3600:
             continue
-        db.execute(DdosTrafficSample.__table__.delete().where(DdosTrafficSample.provider_id == prov.id))
+        db.execute(delete(DdosTrafficSample).where(DdosTrafficSample.provider_id == prov.id))
         rnd = random.Random(42)
         now = utcnow()
         base_bps = 500_000_000
