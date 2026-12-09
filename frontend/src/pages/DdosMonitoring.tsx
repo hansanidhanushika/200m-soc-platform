@@ -1,9 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, CheckCircle2, Cloud, Plus, Save, Shield, Trash2, Wifi, X, Zap } from 'lucide-react';
+import { AlertTriangle, Bell, BellOff, CheckCircle2, ChevronDown, ChevronUp, Mail, MessageCircle, Plus, Save, Send, Shield, ShieldAlert, ShieldCheck, Trash2, Wifi, WifiOff, X, Zap } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Drawer, Empty, ErrorBox, Loading, PageHead, SearchBox } from '../components/ui';
 import { del, get, patch as apiPatch, post } from '../lib/api';
 import { ago } from '../lib/format';
+import { useAct } from '../lib/mut';
 import { REFRESH_MS } from '../lib/refresh';
 
 type Provider = {
@@ -29,6 +30,8 @@ type Summary = {
 };
 type PagedProviders = { items: Provider[]; total: number; page: number; limit: number };
 type PagedEvents = { items: DdosEvent[]; total: number; page: number; limit: number };
+type Dest = { id: string; name: string; channel: string; address: string; enabled: boolean };
+type NRule = { id: string; name: string; event_types: string[]; min_severity: string; destinations: string[]; enabled: boolean; escalate_after_minutes: number };
 
 const PROVIDER_TYPES = [
   { value: 'cloudflare', label: 'Cloudflare' },
@@ -36,12 +39,6 @@ const PROVIDER_TYPES = [
   { value: 'akamai', label: 'Akamai' },
   { value: 'custom', label: 'Custom' },
 ];
-
-const STATUS_META: Record<string, { color: string; bg: string; icon: typeof CheckCircle2; label: string }> = {
-  connected: { color: 'var(--ok)', bg: 'var(--ok-bg)', icon: CheckCircle2, label: 'Connected' },
-  error: { color: 'var(--bad)', bg: 'var(--bad-bg)', icon: AlertTriangle, label: 'Error' },
-  draft: { color: 'var(--muted)', bg: 'var(--soft)', icon: Cloud, label: 'Draft' },
-};
 
 const SEVERITY_META: Record<string, { label: string; color: string; bg: string }> = {
   critical: { label: 'Critical', color: '#ef4444', bg: 'rgba(239,68,68,.12)' },
@@ -79,44 +76,76 @@ function formatDuration(s: number | null): string {
   return `${s}s`;
 }
 
+// ------------------------------------------------------------------ Active attack banner
+function ActiveAttackBanner({ events, providers }: { events: DdosEvent[]; providers: Provider[] }) {
+  const active = events.filter((e) => e.event_type === 'attack_started' && !e.ended_at);
+  if (active.length === 0) return null;
+  return (
+    <div className="ddos-active-banner">
+      <div className="ddos-active-pulse" />
+      <ShieldAlert size={20} />
+      <div style={{ flex: 1 }}>
+        <strong>{active.length} Active Attack{active.length > 1 ? 's' : ''}</strong>
+        <div className="ddos-active-details">
+          {active.slice(0, 3).map((a) => {
+            const prov = providers.find((p) => p.id === a.provider_id);
+            return (
+              <span key={a.id} className="ddos-attack-chip">
+                <Zap size={12} />
+                {a.attack_type || 'Unknown'} → {a.target || 'Unknown target'}
+                {prov && <small>via {prov.name}</small>}
+                {a.peak_bps && <small>{formatBps(a.peak_bps)}</small>}
+              </span>
+            );
+          })}
+          {active.length > 3 && <span className="ddos-attack-chip">+{active.length - 3} more</span>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // ------------------------------------------------------------------ KPI row
-function KpiRow({ summary, tab, setTab }: { summary: Summary; tab: string; setTab: (t: 'providers' | 'events') => void }) {
+function KpiRow({ summary, tab, setTab }: { summary: Summary; tab: string; setTab: (t: string) => void }) {
   return (
     <div className="kpi-row" style={{ marginBottom: 16 }}>
-      <button type="button" className="kpi" style={{ cursor: 'pointer', border: tab === 'providers' ? '2px solid var(--accent)' : undefined, textAlign: 'left' }} onClick={() => setTab('providers')}>
+      <button type="button" className={`kpi${tab === 'providers' ? ' kpi-active' : ''}`} onClick={() => setTab('providers')}>
         <Shield size={18} style={{ color: 'var(--accent)' }} />
         <div><strong>{summary.providers}</strong><small>Providers</small></div>
       </button>
-      <button type="button" className="kpi" style={{ cursor: 'pointer', textAlign: 'left' }}>
+      <button type="button" className="kpi">
         <CheckCircle2 size={18} style={{ color: 'var(--ok)' }} />
         <div><strong>{summary.connected}</strong><small>Connected</small></div>
       </button>
-      <button type="button" className="kpi" style={{ cursor: 'pointer', border: tab === 'events' ? '2px solid var(--bad)' : undefined, textAlign: 'left' }} onClick={() => setTab('events')}>
+      <button type="button" className={`kpi${summary.active_attacks > 0 ? ' kpi-danger' : ''}${tab === 'events' ? ' kpi-active' : ''}`} onClick={() => setTab('events')}>
         <Zap size={18} style={{ color: summary.active_attacks > 0 ? 'var(--bad)' : 'var(--muted)' }} />
         <div><strong>{summary.active_attacks}</strong><small>Active Attacks</small></div>
       </button>
-      <button type="button" className="kpi" style={{ cursor: 'pointer', border: tab === 'events' ? '2px solid var(--accent)' : undefined, textAlign: 'left' }} onClick={() => setTab('events')}>
+      <button type="button" className={`kpi${tab === 'events' ? ' kpi-active' : ''}`} onClick={() => setTab('events')}>
         <AlertTriangle size={18} style={{ color: 'var(--accent)' }} />
         <div><strong>{summary.events_24h}</strong><small>Events (24h)</small></div>
       </button>
-      <div className="kpi">
-        <CheckCircle2 size={18} style={{ color: 'var(--ok)' }} />
+      <button type="button" className="kpi">
+        <ShieldCheck size={18} style={{ color: 'var(--ok)' }} />
         <div><strong>{summary.mitigated_24h}</strong><small>Mitigated (24h)</small></div>
-      </div>
+      </button>
+      <button type="button" className={`kpi${tab === 'notifications' ? ' kpi-active' : ''}`} onClick={() => setTab('notifications')}>
+        <Bell size={18} style={{ color: 'var(--accent)' }} />
+        <div><strong><Bell size={12} /></strong><small>Notifications</small></div>
+      </button>
     </div>
   );
 }
 
 // ------------------------------------------------------------------ provider card
 function ProviderCard({ provider, onClick }: { provider: Provider; onClick: () => void }) {
-  const meta = STATUS_META[provider.status] ?? STATUS_META.draft;
-  const Icon = meta.icon;
+  const isConnected = provider.status === 'connected';
   return (
-    <button className="uptime-card" onClick={onClick} type="button">
-      <div className="uptime-card-top">
+    <button className="uptime-card" data-status={isConnected ? 'up' : provider.status === 'error' ? 'down' : undefined} onClick={onClick} type="button">
+      <div className="uptime-card-header">
         <span className="uptime-card-name">{provider.name}</span>
-        <span className="uptime-badge" style={{ color: meta.color, background: meta.bg }}>
-          <Icon size={12} /> {meta.label}
+        <span className={`integration-conn-badge${isConnected ? ' connected' : ' disconnected'}`}>
+          {isConnected ? <><Wifi size={12} />Connected</> : <><WifiOff size={12} />Disconnected</>}
         </span>
       </div>
       <div className="uptime-card-url">{provider.provider_type} — {provider.api_url || 'No URL configured'}</div>
@@ -128,23 +157,50 @@ function ProviderCard({ provider, onClick }: { provider: Provider; onClick: () =
   );
 }
 
-// ------------------------------------------------------------------ event row
+// ------------------------------------------------------------------ event row with expand
 function EventRow({ event, providers }: { event: DdosEvent; providers: Provider[] }) {
+  const [open, setOpen] = useState(false);
   const sev = SEVERITY_META[event.severity] ?? SEVERITY_META.medium;
   const provider = providers.find((p) => p.id === event.provider_id);
+  const isActive = event.event_type === 'attack_started' && !event.ended_at;
   return (
-    <tr>
-      <td><span className="uptime-badge" style={{ color: sev.color, background: sev.bg }}>{sev.label}</span></td>
-      <td>{EVENT_TYPE_LABEL[event.event_type] ?? event.event_type}</td>
-      <td>{event.attack_type || '—'}</td>
-      <td>{event.target || '—'}</td>
-      <td>{formatRps(event.peak_rps)}</td>
-      <td>{formatBps(event.peak_bps)}</td>
-      <td>{formatDuration(event.duration_seconds)}</td>
-      <td>{event.mitigated ? <CheckCircle2 size={14} style={{ color: 'var(--ok)' }} /> : <X size={14} style={{ color: 'var(--muted)' }} />}</td>
-      <td>{provider?.name ?? '—'}</td>
-      <td>{ago(event.started_at)}</td>
-    </tr>
+    <>
+      <tr className={isActive ? 'ddos-row-active' : ''} onClick={() => setOpen(!open)} style={{ cursor: 'pointer' }}>
+        <td><span className="uptime-badge" style={{ color: sev.color, background: sev.bg }}>{sev.label}</span></td>
+        <td>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            {isActive && <span className="ddos-live-dot" />}
+            {EVENT_TYPE_LABEL[event.event_type] ?? event.event_type}
+          </div>
+        </td>
+        <td>{event.attack_type || '—'}</td>
+        <td>{event.target || '—'}</td>
+        <td>{formatRps(event.peak_rps)}</td>
+        <td>{formatBps(event.peak_bps)}</td>
+        <td>{formatDuration(event.duration_seconds)}</td>
+        <td>{event.mitigated ? <ShieldCheck size={14} style={{ color: 'var(--ok)' }} /> : <X size={14} style={{ color: 'var(--muted)' }} />}</td>
+        <td>{provider?.name ?? '—'}</td>
+        <td style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+          {ago(event.started_at)}
+          {open ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+        </td>
+      </tr>
+      {open && (
+        <tr className="ddos-detail-row">
+          <td colSpan={10}>
+            <div className="ddos-detail-grid">
+              <div><small>Source IPs</small><span className="mono">{event.source_ips.length > 0 ? event.source_ips.slice(0, 10).join(', ') + (event.source_ips.length > 10 ? ` +${event.source_ips.length - 10} more` : '') : 'None recorded'}</span></div>
+              <div><small>Started</small><span>{new Date(event.started_at).toLocaleString()}</span></div>
+              <div><small>Ended</small><span>{event.ended_at ? new Date(event.ended_at).toLocaleString() : 'Ongoing'}</span></div>
+              <div><small>Provider</small><span>{provider?.name ?? '—'} ({provider?.provider_type})</span></div>
+              {Object.entries(event.details || {}).slice(0, 4).map(([k, v]) => (
+                <div key={k}><small>{k}</small><span className="mono">{String(v)}</span></div>
+              ))}
+            </div>
+          </td>
+        </tr>
+      )}
+    </>
   );
 }
 
@@ -203,9 +259,13 @@ function ProviderDrawer({ id, onClose }: { id: string | 'new'; onClose: () => vo
           <input type="password" value={form.api_token} onChange={(e) => set('api_token', e.target.value)} placeholder={isNew ? 'Enter API token' : 'Leave blank to keep existing'} maxLength={2000} autoComplete="off" />
           {!isNew && detail?.has_token && <span className="field-hint">Token is set. Enter a new value to replace.</span>}
         </label>
-        <label className="checkbox-label">
-          <input type="checkbox" checked={form.enabled} onChange={(e) => set('enabled', e.target.checked)} /> Enabled
-        </label>
+        <div className="mfa-card" style={{ marginTop: 4, marginBottom: 8 }}>
+          <button type="button" role="switch" className="toggle-switch" aria-checked={form.enabled ? 'true' : 'false'} onClick={() => set('enabled', !form.enabled)} />
+          <div>
+            <div className="mfa-card-label">Enabled</div>
+            <p className="mfa-card-desc">When enabled, this provider will be polled for DDoS events on schedule.</p>
+          </div>
+        </div>
 
         {save.error && <div className="error" role="alert">{save.error instanceof Error ? save.error.message : 'Save failed'}</div>}
 
@@ -335,10 +395,175 @@ function TrafficChart({ providerId }: { providerId: string }) {
   );
 }
 
+// ------------------------------------------------------------------ notification management
+const DDOS_EVENTS = ['ddos.attack_started', 'ddos.attack_stopped', 'ddos.mitigation_active'];
+const SEVERITIES = ['info', 'low', 'medium', 'high', 'critical'];
+const CHANNEL_ICON: Record<string, typeof Bell> = { telegram: MessageCircle, email: Mail, slack: Bell };
+
+function NotificationsTab() {
+  const dest = useQuery<Dest[]>({ queryKey: ['destinations'], queryFn: () => get('/api/notifications/destinations') });
+  const rules = useQuery<NRule[]>({ queryKey: ['nrules'], queryFn: () => get('/api/notifications/rules') });
+  const ddosRules = useMemo(() => (rules.data ?? []).filter((r) => r.event_types.some((e) => DDOS_EVENTS.includes(e))), [rules.data]);
+  const ddosDests = useMemo(() => {
+    const ids = new Set(ddosRules.flatMap((r) => r.destinations));
+    return (dest.data ?? []).filter((d) => ids.has(d.id));
+  }, [ddosRules, dest.data]);
+
+  const [showAdd, setShowAdd] = useState(false);
+  const toggle = useAct((a: { id: string; enabled: boolean }) => post(`/api/notifications/rules/${a.id}/toggle`, { enabled: a.enabled }), ['nrules']);
+  const testDest = useAct((id: string) => post(`/api/notifications/destinations/${id}/test`), ['deliveries']);
+
+  return (
+    <div className="ddos-notify-section">
+      <div className="ddos-notify-header">
+        <div>
+          <h2 style={{ margin: 0, fontSize: 16 }}>DDoS Notifications</h2>
+          <p style={{ margin: '4px 0 0', fontSize: 13, color: 'var(--muted)' }}>
+            Get notified on Telegram, Email or Slack when DDoS attacks are detected.
+          </p>
+        </div>
+        <button className="btn primary small" onClick={() => setShowAdd(true)}>
+          <Plus size={14} /> Add Notification Rule
+        </button>
+      </div>
+
+      {/* Active destinations */}
+      {ddosDests.length > 0 && (
+        <div className="ddos-dest-cards">
+          {ddosDests.map((d) => {
+            const Icon = CHANNEL_ICON[d.channel] || Bell;
+            return (
+              <div key={d.id} className="ddos-dest-card">
+                <Icon size={18} style={{ color: 'var(--accent)' }} />
+                <div style={{ flex: 1 }}>
+                  <div style={{ fontWeight: 600, fontSize: 13 }}>{d.name}</div>
+                  <div style={{ fontSize: 12, color: 'var(--muted)' }}>{d.channel} — {d.address || 'default'}</div>
+                </div>
+                <button className="btn small" onClick={() => testDest.mutate(d.id)} disabled={testDest.isPending}>
+                  <Send size={12} /> Test
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Routing rules */}
+      {ddosRules.length > 0 ? (
+        <div className="table-wrap" style={{ marginTop: 12 }}>
+          <table>
+            <thead>
+              <tr><th>Rule</th><th>Events</th><th>Min Severity</th><th>Escalation</th><th>Status</th><th /></tr>
+            </thead>
+            <tbody>
+              {ddosRules.map((r) => (
+                <tr key={r.id}>
+                  <td style={{ fontWeight: 600 }}>{r.name}</td>
+                  <td>{r.event_types.filter((e) => DDOS_EVENTS.includes(e)).map((e) => e.replace('ddos.', '')).join(', ')}</td>
+                  <td><span className="uptime-badge" style={{ color: SEVERITY_META[r.min_severity]?.color || 'var(--text)', background: SEVERITY_META[r.min_severity]?.bg || 'var(--soft)' }}>{r.min_severity}</span></td>
+                  <td>{r.escalate_after_minutes > 0 ? `${r.escalate_after_minutes} min` : '—'}</td>
+                  <td>
+                    <button type="button" role="switch" className="toggle-switch-sm toggle-switch" aria-checked={r.enabled ? 'true' : 'false'} onClick={() => toggle.mutate({ id: r.id, enabled: !r.enabled })} disabled={toggle.isPending} />
+                  </td>
+                  <td>
+                    <button className="btn small" onClick={() => toggle.mutate({ id: r.id, enabled: !r.enabled })}>
+                      {r.enabled ? <><BellOff size={12} /> Disable</> : <><Bell size={12} /> Enable</>}
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <div className="ddos-notify-empty">
+          <Bell size={32} style={{ color: 'var(--muted)', opacity: 0.4 }} />
+          <p>No DDoS notification rules configured.</p>
+          <p style={{ color: 'var(--muted)', fontSize: 13 }}>Create a rule to get alerted on Telegram, Email or Slack when attacks are detected.</p>
+          <button className="btn primary small" onClick={() => setShowAdd(true)}>
+            <Plus size={14} /> Create First Rule
+          </button>
+        </div>
+      )}
+
+      {showAdd && <AddDdosRuleModal dests={dest.data ?? []} onClose={() => setShowAdd(false)} />}
+    </div>
+  );
+}
+
+function AddDdosRuleModal({ dests, onClose }: { dests: Dest[]; onClose: () => void }) {
+  const [v, setV] = useState({
+    name: 'DDoS Alert',
+    event_types: ['ddos.attack_started'] as string[],
+    min_severity: 'medium',
+    destinations: [] as string[],
+    escalate_after_minutes: 0,
+    escalation_destinations: [] as string[],
+    detail_level: 'full',
+  });
+  const save = useAct(() => post('/api/notifications/rules', v), ['nrules'], 'DDoS notification rule created', onClose);
+  const eligible = dests.filter((d) => d.enabled);
+
+  return (
+    <Drawer title="Add DDoS Notification Rule" onClose={onClose} wide>
+      <div className="drawer-form">
+        <label>Rule Name<input value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} /></label>
+
+        <fieldset style={{ border: '1px solid var(--border)', borderRadius: 'var(--radius)', padding: 12 }}>
+          <legend style={{ fontSize: 13, fontWeight: 600, padding: '0 6px' }}>Trigger on</legend>
+          {DDOS_EVENTS.map((e) => (
+            <label key={e} className="row" style={{ gap: 8, padding: '4px 0' }}>
+              <input type="checkbox" checked={v.event_types.includes(e)} onChange={() => setV({ ...v, event_types: v.event_types.includes(e) ? v.event_types.filter((x) => x !== e) : [...v.event_types, e] })} />
+              <span style={{ fontSize: 13 }}>{e.replace('ddos.', '').replace(/_/g, ' ')}</span>
+            </label>
+          ))}
+        </fieldset>
+
+        <label>Minimum Severity
+          <select value={v.min_severity} onChange={(e) => setV({ ...v, min_severity: e.target.value })}>
+            {SEVERITIES.map((s) => <option key={s}>{s}</option>)}
+          </select>
+        </label>
+
+        <fieldset style={{ border: '1px solid var(--border)', borderRadius: 'var(--radius)', padding: 12 }}>
+          <legend style={{ fontSize: 13, fontWeight: 600, padding: '0 6px' }}>Send to</legend>
+          {eligible.length === 0 && (
+            <p style={{ color: 'var(--muted)', fontSize: 13, margin: 0 }}>
+              No notification destinations configured. Add Telegram, Email or Slack under Automation → Notifications first.
+            </p>
+          )}
+          {eligible.map((d) => {
+            const Icon = CHANNEL_ICON[d.channel] || Bell;
+            return (
+              <label key={d.id} className="row" style={{ gap: 8, padding: '4px 0' }}>
+                <input type="checkbox" checked={v.destinations.includes(d.id)} onChange={() => setV({ ...v, destinations: v.destinations.includes(d.id) ? v.destinations.filter((x) => x !== d.id) : [...v.destinations, d.id] })} />
+                <Icon size={14} /> <span style={{ fontSize: 13 }}>{d.name} ({d.channel})</span>
+              </label>
+            );
+          })}
+        </fieldset>
+
+        <label>Escalate if unacknowledged after (minutes, 0 = never)
+          <input type="number" min={0} max={1440} value={v.escalate_after_minutes} onChange={(e) => setV({ ...v, escalate_after_minutes: Number(e.target.value) })} />
+        </label>
+
+        {save.error && <ErrorBox error={save.error} />}
+
+        <div className="drawer-actions">
+          <button className="btn primary" disabled={save.isPending || v.name.trim().length < 2 || !v.event_types.length || !v.destinations.length} onClick={() => save.mutate(undefined)}>
+            <Bell size={14} /> {save.isPending ? 'Creating…' : 'Create Rule'}
+          </button>
+          <button className="btn" onClick={onClose}>Cancel</button>
+        </div>
+      </div>
+    </Drawer>
+  );
+}
+
 // ------------------------------------------------------------------ main page
 export default function DdosMonitoring() {
   const [search, setSearch] = useState('');
-  const [tab, setTab] = useState<'providers' | 'events'>('providers');
+  const [tab, setTab] = useState<string>('providers');
   const [drawer, setDrawer] = useState<string | null>(null);
 
   const summaryQ = useQuery<Summary>({ queryKey: ['ddos', 'summary'], queryFn: () => get('/api/ddos/summary'), refetchInterval: REFRESH_MS });
@@ -353,17 +578,24 @@ export default function DdosMonitoring() {
 
   return (
     <div className="page-ddos">
-      <PageHead title="DDoS Monitoring" sub="Monitor DDoS protection providers and attack events" eyebrow="MONITOR" />
+      <PageHead title="DDoS Monitoring" sub="Monitor DDoS protection providers, attack events and notifications" eyebrow="MONITOR" />
+
+      <ActiveAttackBanner events={events} providers={providers} />
 
       {summaryQ.data && <KpiRow summary={summaryQ.data} tab={tab} setTab={setTab} />}
 
       <div className="toolbar" style={{ marginBottom: 16 }}>
-        <SearchBox value={search} onChange={setSearch} placeholder="Search providers…" />
+        {tab !== 'notifications' && <SearchBox value={search} onChange={setSearch} placeholder="Search providers…" />}
         <div role="tablist" style={{ display: 'flex', gap: 2, background: 'var(--soft)', borderRadius: 'var(--radius-sm)', padding: 2 }}>
           <button role="tab" className={`btn small${tab === 'providers' ? ' primary' : ''}`} onClick={() => setTab('providers')}>Providers</button>
           <button role="tab" className={`btn small${tab === 'events' ? ' primary' : ''}`} onClick={() => setTab('events')}>Events</button>
+          <button role="tab" className={`btn small${tab === 'notifications' ? ' primary' : ''}`} onClick={() => setTab('notifications')}>
+            <Bell size={12} /> Notifications
+          </button>
         </div>
-        <button className="btn primary small" onClick={() => setDrawer('new')} style={{ marginLeft: 'auto' }}><Plus size={14} /> Add Provider</button>
+        {tab === 'providers' && (
+          <button className="btn primary small" onClick={() => setDrawer('new')} style={{ marginLeft: 'auto' }}><Plus size={14} /> Add Provider</button>
+        )}
       </div>
 
       {tab === 'providers' && (
@@ -404,6 +636,8 @@ export default function DdosMonitoring() {
           )}
         </>
       )}
+
+      {tab === 'notifications' && <NotificationsTab />}
 
       {drawer && <ProviderDrawer id={drawer} onClose={() => setDrawer(null)} />}
     </div>

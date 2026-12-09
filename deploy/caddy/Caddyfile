@@ -1,0 +1,5 @@
+{$SOC_DOMAIN:soc.zeit26.com} {
+	reverse_proxy web:8080 {
+		flush_interval -1
+	}
+}

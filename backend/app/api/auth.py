@@ -23,6 +23,18 @@ from ..sessions import cookie_name, create_session
 log = logging.getLogger("soc.auth")
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
+
+def _mfa_from_db(user: User) -> bool:
+    if user.mfa_enabled:
+        return True
+    from sqlalchemy.orm import object_session
+
+    from ..services.settings_svc import get_setting
+    db = object_session(user)
+    if db is None:
+        return False
+    return bool(get_setting(db, "mfa_required", False))
+
 _http: httpx.Client | None = None
 
 
@@ -70,7 +82,7 @@ def me_payload(p: Principal) -> dict:
         "csrf_token": p.session.csrf_token if p.session else None,
         "step_up_until": p.session.step_up_until.isoformat() if p.session and p.session.step_up_until else None,
         "auth_mode": get_settings().auth_mode,
-        "step_up_required": get_settings().step_up_required,
+        "step_up_required": get_settings().step_up_required or _mfa_from_db(u),
     }
 
 

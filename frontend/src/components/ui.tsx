@@ -67,27 +67,42 @@ export function Pager({ page, limit, total, set }: { page: number; limit: number
   );
 }
 
-export function SearchBox({ value, onChange, placeholder = 'Search…', label = 'Search', id }: { value: string; onChange: (v: string) => void; placeholder?: string; label?: string; id?: string }) {
+export function SearchBox({ value, onChange, placeholder = 'Search…', label = 'Search', id, expanded }: { value: string; onChange: (v: string) => void; placeholder?: string; label?: string; id?: string; expanded?: boolean }) {
   const ref = useRef<HTMLInputElement>(null);
+  const [open, setOpen] = useState(expanded === true);
+  const isCollapsible = expanded === undefined;
   function clear() {
     onChange('');
     ref.current?.focus();
   }
+  function toggle() {
+    if (isCollapsible) {
+      setOpen(!open);
+      if (!open) requestAnimationFrame(() => ref.current?.focus());
+    }
+  }
+  const showInput = !isCollapsible || open;
   return (
-    <div className="search-box">
-      <Search size={17} aria-hidden="true" />
-      <input
-        ref={ref} id={id} type="search" value={value} placeholder={placeholder} aria-label={label} maxLength={200}
-        onChange={(e) => onChange(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === 'Escape' && value) {
-            e.preventDefault();
-            e.stopPropagation();
-            clear();
-          }
-        }}
-      />
-      {value && <button type="button" className="search-box-clear" aria-label={`Clear ${label.toLowerCase()}`} onClick={clear}><X size={16} aria-hidden="true" /></button>}
+    <div className={`search-box${isCollapsible ? ' collapsible' : ''}${showInput ? ' search-open' : ''}`}>
+      <button type="button" className="search-box-icon" aria-label={label} onClick={toggle} tabIndex={isCollapsible ? 0 : -1}>
+        <Search size={17} aria-hidden="true" />
+      </button>
+      {showInput && (
+        <input
+          ref={ref} id={id} type="search" value={value} placeholder={placeholder} aria-label={label} maxLength={200}
+          autoFocus={isCollapsible}
+          onChange={(e) => onChange(e.target.value)}
+          onBlur={() => { if (isCollapsible && !value) setOpen(false); }}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              e.preventDefault();
+              e.stopPropagation();
+              if (value) { clear(); } else if (isCollapsible) { setOpen(false); }
+            }
+          }}
+        />
+      )}
+      {showInput && value && <button type="button" className="search-box-clear" aria-label={`Clear ${label.toLowerCase()}`} onClick={clear}><X size={16} aria-hidden="true" /></button>}
     </div>
   );
 }

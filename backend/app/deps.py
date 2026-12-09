@@ -39,7 +39,7 @@ class Principal:
 
     @property
     def label(self) -> str:
-        return self.user.email
+        return self.user.name or self.user.email
 
     @property
     def is_superadmin(self) -> bool:
@@ -126,19 +126,37 @@ def require(cap: str) -> Callable[..., Principal]:
     return dep
 
 
-def require_step_up(p: Principal = Depends(get_principal)) -> Principal:
+def _is_mfa_required(db: Session, user: User | None = None) -> bool:
+    from .services.settings_svc import get_setting
+    if get_settings().step_up_required or bool(get_setting(db, "mfa_required", False)):
+        return True
+    if user is not None and user.mfa_enabled:
+        return True
+    return False
+
+
+def require_step_up(p: Principal, db: Session | None = None) -> Principal:
     if p.session is None:
         raise HTTPException(403, {"code": "step_up_required", "detail": "interactive session required"})
-    if not get_settings().step_up_required:  # re-verification is off: a signed-in session is enough (API tokens are still refused above)
+    if db is None:
+        from sqlalchemy.orm import object_session
+        db = object_session(p.user)
+    if db is not None and not _is_mfa_required(db, p.user):
+        return p
+    if not get_settings().step_up_required and db is None:
         return p
     if p.session.step_up_until is None or p.session.step_up_until <= utcnow():
         raise HTTPException(403, {"code": "step_up_required", "detail": "recent MFA required"})
     return p
 
 
+def _require_step_up_dep(p: Principal = Depends(get_principal), db: Session = Depends(get_db)) -> Principal:
+    return require_step_up(p, db)
+
+
 def require_admin_step_up(cap: str) -> Callable[..., Principal]:
-    def dep(p: Principal = Depends(require(cap))) -> Principal:
-        return require_step_up(p)
+    def dep(p: Principal = Depends(require(cap)), db: Session = Depends(get_db)) -> Principal:
+        return require_step_up(p, db)
 
     return dep
 

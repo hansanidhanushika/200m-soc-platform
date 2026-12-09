@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Summary } from '../components/manage';
 import { Empty, ErrorBox, Field, Loading, Modal, PageHead, Pager, PasswordInput, SearchBox, useToast } from '../components/ui';
 import { del, get, patch, post, put, type Page } from '../lib/api';
@@ -35,6 +35,49 @@ export default function Admin() {
   );
 }
 
+function MfaToggle() {
+  const mfa = useQuery({ queryKey: ['mfa'], queryFn: () => get<{ enabled: boolean }>('/api/admin/mfa') });
+  const toggle = useAct((enabled: boolean) => put('/api/admin/mfa', { enabled }), ['mfa', 'me'], undefined);
+  if (!mfa.data) return null;
+  const on = mfa.data.enabled;
+  return (
+    <div className={`mfa-card${on ? ' mfa-card-on' : ''}`} style={{ cursor: 'pointer' }} onClick={() => !toggle.isPending && toggle.mutate(!on)} role="button" tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && !toggle.isPending && toggle.mutate(!on)}>
+      <div style={{ flex: 1 }}>
+        <div className="mfa-card-label">Platform-wide MFA {on && <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--ok)', marginLeft: 6 }}>ACTIVE</span>}</div>
+        <p className="mfa-card-desc">
+          {on
+            ? 'All users must re-verify with MFA for sensitive actions. Individual toggles below are overridden.'
+            : 'Platform-wide MFA is off. Use the per-user toggles in the table below to enable MFA for individual users.'}
+        </p>
+      </div>
+      <button
+        type="button"
+        role="switch"
+        className="toggle-switch"
+        aria-checked={on ? 'true' : 'false'}
+        aria-label="Toggle platform MFA"
+        onClick={(e) => { e.stopPropagation(); toggle.mutate(!on); }}
+        disabled={toggle.isPending}
+      />
+    </div>
+  );
+}
+
+function UserMfaToggle({ user }: { user: { id: string; mfa_enabled: boolean; email: string } }) {
+  const toggle = useAct((enabled: boolean) => patch(`/api/admin/users/${user.id}/mfa`, { enabled }), ['users'], undefined);
+  return (
+    <button
+      type="button"
+      role="switch"
+      className="toggle-switch toggle-switch-sm"
+      aria-checked={user.mfa_enabled ? 'true' : 'false'}
+      aria-label={`MFA for ${user.email}`}
+      onClick={(e) => { e.stopPropagation(); toggle.mutate(!user.mfa_enabled); }}
+      disabled={toggle.isPending}
+    />
+  );
+}
+
 function Users() {
   const { me, can } = useAuth();
   const toast = useToast();
@@ -62,6 +105,7 @@ function Users() {
   const rows = (users.data ?? []).filter((u: any) => (!uq.trim() || `${u.email} ${u.name}`.toLowerCase().includes(uq.trim().toLowerCase())) && (!ur || (ur === 'disabled' ? !u.active : u.role === ur)));
   return (
     <>
+      {can('admin.settings') && <MfaToggle />}
       <div className="row" style={{ marginBottom: 8 }}><h2>Users</h2><span className="spacer" />
         {!oidc && <span style={{ color: 'var(--muted)' }}>Development mode: users and passwords are local to SOC; they are not created in Keycloak.</span>}
         {oidc && <span style={{ color: 'var(--muted)' }}>{provisioning ? 'Account profiles, roles and passwords are synced with Keycloak.' : 'Accounts and roles are managed in your identity provider; users appear here after their first sign-in.'}</span>}
@@ -84,8 +128,9 @@ function Users() {
         </>
       )}
       {users.isLoading ? <Loading /> : users.error ? <ErrorBox error={users.error} /> : rows.length === 0 ? <Empty>No users match these filters.</Empty> : (
-        <div className="table-wrap"><table><thead><tr><th>Email</th><th>Name</th><th>Role</th><th>Scope</th><th>Last login</th><th>State</th><th /></tr></thead>
+        <div className="table-wrap"><table><thead><tr><th>Email</th><th>Name</th><th>Role</th><th>Scope</th><th>Last login</th><th>State</th><th style={{ width: 60 }}>MFA</th><th /></tr></thead>
           <tbody>{rows.map((u) => <tr key={u.id}><td>{u.email}{oidc && u.identity_status === 'local' && <small className="block">Local account · needs Keycloak provisioning</small>}</td><td>{u.name}</td><td>{u.is_primary_superadmin && u.role === 'superadmin' ? 'Primary super admin' : u.role}</td><td>{u.all_clients ? 'All clients' : `${u.client_ids.length} client(s)`}</td><td>{ago(u.last_login_at)}</td><td>{u.active ? 'Active' : 'Disabled'}</td>
+            <td><UserMfaToggle user={u} /></td>
             <td className="row">{canProvision && canManage(u) && <button className="btn small" onClick={() => setPasswordUser(u)}>Reset password</button>}
               {canManage(u) && <button className="btn small" onClick={() => setEdit(u)}>Edit</button>}{(canManage(u) || u.id === me?.id) && <button className="btn small" onClick={() => revoke.mutate(u.id)}>Sign out everywhere</button>}
               {canManage(u) && <button className="btn small" onClick={() => setActive.mutate({ id: u.id, active: !u.active })}>{u.active ? 'Disable' : 'Enable'}</button>}
@@ -463,6 +508,142 @@ function Permissions() {
   );
 }
 
+const ACTION_LABELS: Record<string, string> = {
+  'alert.purge.start': 'Started alert purge',
+  'alert.purge.finish': 'Finished alert purge',
+  'alert.update': 'Updated alert',
+  'asset.update': 'Updated asset',
+  'auth.login': 'Logged in',
+  'auth.logout': 'Logged out',
+  'auth.oidc_failure': 'OIDC login failed',
+  'auth.session_revoke': 'Revoked session',
+  'auth.step_up': 'Verified identity',
+  'automation.create': 'Created automation rule',
+  'automation.toggle': 'Toggled automation rule',
+  'automation.update': 'Updated automation rule',
+  'backup.register': 'Registered backup',
+  'backup.report': 'Generated backup report',
+  'case.create': 'Created case',
+  'case.delete': 'Deleted case',
+  'case.update': 'Updated case',
+  'change.apply': 'Applied change',
+  'change.supersede': 'Superseded change',
+  'change.approve': 'Approved change',
+  'change.reject': 'Rejected change',
+  'client.create': 'Created client',
+  'client.member_add': 'Added client member',
+  'client.member_remove': 'Removed client member',
+  'client.update': 'Updated client',
+  'compliance.exception': 'Added compliance exception',
+  'copilot.analyze': 'AI analysis',
+  'copilot.suggest': 'AI suggestion',
+  'copilot.summarize': 'AI summary',
+  'copilot.triage': 'AI triage',
+  'correlation_rule.create': 'Created correlation rule',
+  'correlation_rule.delete': 'Deleted correlation rule',
+  'correlation_rule.update': 'Updated correlation rule',
+  'dashboard_link.add': 'Added dashboard link',
+  'dashboard_link.remove': 'Removed dashboard link',
+  'ddos.create': 'Created DDoS provider',
+  'ddos.delete': 'Deleted DDoS provider',
+  'ddos.update': 'Updated DDoS provider',
+  'enrichment.rule.create': 'Created enrichment rule',
+  'enrichment.rule.delete': 'Deleted enrichment rule',
+  'enrichment.rule.update': 'Updated enrichment rule',
+  'evidence.add': 'Added evidence',
+  'evidence.delete': 'Deleted evidence',
+  'evidence.upload': 'Uploaded evidence',
+  'finding.update': 'Updated finding',
+  'handoff.acknowledge': 'Acknowledged handoff',
+  'handoff.create': 'Created shift handoff',
+  'handoff.submit': 'Submitted shift handoff',
+  'handoff.update': 'Updated shift handoff',
+  'hunt.conclude': 'Concluded threat hunt',
+  'hunt.create': 'Created threat hunt',
+  'hunt.escalate': 'Escalated threat hunt',
+  'hunt.run': 'Ran threat hunt',
+  'incident.delete': 'Deleted incident',
+  'incident.update': 'Updated incident',
+  'intel.enrich': 'Enriched indicator',
+  'intel.enrich.bulk': 'Bulk enriched indicators',
+  'notebook.cells': 'Updated notebook cells',
+  'notebook.create': 'Created notebook',
+  'notebook.delete': 'Deleted notebook',
+  'notebook.update': 'Updated notebook',
+  'notify.destination': 'Updated notification destination',
+  'notify.rule': 'Updated notification rule',
+  'permissions.update': 'Updated permissions',
+  'playbook.create': 'Created playbook',
+  'playbook.delete': 'Deleted playbook',
+  'playbook.execute': 'Executed playbook',
+  'playbook.resume': 'Resumed playbook',
+  'playbook.update': 'Updated playbook',
+  'report.create': 'Created report',
+  'report.download': 'Downloaded report',
+  'report.schedule': 'Scheduled report',
+  'report.schedule.delete': 'Deleted report schedule',
+  'report.schedule.run_now': 'Ran report now',
+  'report_template.create': 'Created report template',
+  'report_template.delete': 'Deleted report template',
+  'response.kill_switch': 'Toggled kill switch',
+  'response.protected_targets': 'Updated protected targets',
+  'response.reconcile': 'Reconciled responses',
+  'retention.requested': 'Requested retention change',
+  'retention.update': 'Updated retention policy',
+  'runbook.publish': 'Published runbook',
+  'runbook.save': 'Saved runbook',
+  'server.create': 'Created server',
+  'server.update': 'Updated server',
+  'settings.update': 'Updated settings',
+  'setup.admin_created': 'Created admin account',
+  'setup.completed': 'Completed setup',
+  'sigma.delete': 'Deleted Sigma rule',
+  'sigma.import': 'Imported Sigma rule',
+  'sigma.update': 'Updated Sigma rule',
+  'simulation.request': 'Requested simulation',
+  'simulation.run': 'Ran simulation',
+  'sla.update': 'Updated SLA policy',
+  'template.save': 'Saved template',
+  'threat_intel.export': 'Exported threat intel',
+  'threat_intel.feed.create': 'Created threat feed',
+  'threat_intel.feed.delete': 'Deleted threat feed',
+  'threat_intel.feed.sync': 'Synced threat feed',
+  'threat_intel.import': 'Imported threat intel',
+  'threat_intel.indicator.create': 'Created indicator',
+  'threat_intel.indicator.delete': 'Deleted indicator',
+  'threat_intel.indicator.revoke': 'Revoked indicator',
+  'token.create': 'Created API token',
+  'token.revoke': 'Revoked API token',
+  'tool.create': 'Created integration',
+  'tool.disable': 'Disabled integration',
+  'tool.enable': 'Enabled integration',
+  'tool.enable_requested': 'Requested integration enable',
+  'tool.mapping': 'Updated integration mapping',
+  'tool.pause': 'Paused integration',
+  'tool.purge': 'Purged integration data',
+  'tool.resume': 'Resumed integration',
+  'tool.resync': 'Resynced integration',
+  'tool.rotate_secret': 'Rotated integration secret',
+  'tool.test': 'Tested integration',
+  'tool.update': 'Updated integration',
+  'uptime.create': 'Created uptime monitor',
+  'uptime.delete': 'Deleted uptime monitor',
+  'uptime.update': 'Updated uptime monitor',
+  'user.create': 'Created user',
+  'user.delete': 'Deleted user',
+  'user.keycloak_provision': 'Provisioned user in Keycloak',
+  'user.password_reset': 'Reset user password',
+  'user.revoke_sessions': 'Revoked user sessions',
+  'user.update': 'Updated user',
+  'warroom.create': 'Created war room',
+  'warroom.delete': 'Deleted war room',
+  'warroom.stand_down': 'Stood down war room',
+};
+
+function actionLabel(action: string): string {
+  return ACTION_LABELS[action] ?? action.replace(/[._]/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
 function Audit() {
   const [page, setPage] = useState(1);
   const [f, setF] = useState({ action: '', actor: '', outcome: '' });
@@ -485,7 +666,7 @@ function Audit() {
       {q.isLoading ? <Loading /> : q.error ? <ErrorBox error={q.error} /> : q.data!.items.length === 0 ? <Empty>No audit entries.</Empty> : (
         <>
           <div className="table-wrap"><table><thead><tr><th>Time</th><th>Actor</th><th>Action</th><th>Resource</th><th>Outcome</th><th>IP</th></tr></thead>
-            <tbody>{q.data!.items.map((e) => <tr key={e.id}><td>{when(e.ts)}</td><td>{e.actor}</td><td className="mono">{e.action}</td><td className="mono wrap">{e.resource_type ? `${e.resource_type}:${String(e.resource_id ?? '').slice(0, 8)}` : '—'}</td><td>{e.outcome}</td><td className="mono">{e.ip}</td></tr>)}</tbody></table></div>
+            <tbody>{q.data!.items.map((e) => <tr key={e.id}><td>{when(e.ts)}</td><td>{e.actor}</td><td title={e.action}>{actionLabel(e.action)}</td><td className="mono wrap">{e.resource_type ? `${e.resource_type}:${String(e.resource_id ?? '').slice(0, 8)}` : '—'}</td><td>{e.outcome}</td><td className="mono">{e.ip}</td></tr>)}</tbody></table></div>
           <Pager page={page} limit={100} total={q.data!.total} set={setPage} />
         </>
       )}
@@ -520,21 +701,31 @@ function MonitorCategories() {
   const q = useQuery({ queryKey: ['uptime-categories'], queryFn: () => get<string[]>('/api/admin/uptime-categories') });
   const [draft, setDraft] = useState<string[] | null>(null);
   const cats = draft ?? q.data ?? [];
-  const save = useAct(() => put('/api/admin/uptime-categories', { categories: cats }), ['uptime-categories'], 'Categories saved', () => setDraft(null));
+  const catsRef = useRef(cats);
+  catsRef.current = cats;
+  const save = useAct(() => put('/api/admin/uptime-categories', { categories: catsRef.current }), ['uptime-categories'], 'Categories saved', () => setDraft(null));
   const add = () => { setDraft([...cats, '']); };
   const remove = (i: number) => { const next = cats.filter((_, j) => j !== i); setDraft(next); };
   const update = (i: number, v: string) => { const next = [...cats]; next[i] = v; setDraft(next); };
   const move = (i: number, dir: -1 | 1) => { const next = [...cats]; [next[i], next[i + dir]] = [next[i + dir], next[i]]; setDraft(next); };
   const dirty = draft !== null;
+  const canSave = dirty && !cats.some(c => !c.trim());
+
+  useEffect(() => {
+    if (!canSave) return;
+    const id = setTimeout(() => save.mutate(undefined), 800);
+    return () => clearTimeout(id);
+  }, [draft]);
+
   return (
-    <>
+    <div className="cat-editor">
       <p style={{ color: 'var(--muted)' }}>Define the category labels available when creating or editing uptime monitors. Monitors assigned to a deleted category keep their label until edited.</p>
       {q.isLoading ? <Loading /> : q.error ? <ErrorBox error={q.error} /> : (
         <div className="table-wrap"><table><thead><tr><th style={{ width: 40 }}>#</th><th>Label</th><th style={{ width: 140 }}>Order</th><th style={{ width: 60 }} /></tr></thead>
           <tbody>{cats.map((c, i) => (
             <tr key={i}>
               <td style={{ color: 'var(--muted)' }}>{i + 1}</td>
-              <td><input type="text" value={c} placeholder="Category name" maxLength={50} aria-label={`Category ${i + 1}`} style={{ background: 'transparent', border: 'none', color: 'inherit', width: '100%', padding: '4px 0' }} onChange={(e) => update(i, e.target.value)} /></td>
+              <td><input type="text" value={c} placeholder="Category name" maxLength={50} aria-label={`Category ${i + 1}`} onChange={(e) => update(i, e.target.value)} /></td>
               <td>
                 <button className="btn small" disabled={i === 0} onClick={() => move(i, -1)} title="Move up" aria-label="Move up">&uarr;</button>{' '}
                 <button className="btn small" disabled={i === cats.length - 1} onClick={() => move(i, 1)} title="Move down" aria-label="Move down">&darr;</button>
@@ -544,12 +735,12 @@ function MonitorCategories() {
           ))}</tbody></table></div>
       )}
       {save.error && <ErrorBox error={save.error} />}
-      <div className="row" style={{ marginTop: 10 }}>
+      <div className="cat-actions">
         <button className="btn small" onClick={add}>+ Add category</button>
-        <button className="btn primary" disabled={!dirty || save.isPending || cats.some(c => !c.trim())} onClick={() => save.mutate(undefined)}>Save categories</button>
-        {dirty && <button className="btn" onClick={() => setDraft(null)}>Cancel</button>}
+        {dirty && <button className="btn primary small" disabled={!canSave || save.isPending} onClick={() => save.mutate(undefined)}>{save.isPending ? 'Saving…' : 'Save categories'}</button>}
+        {dirty && <button className="btn small" onClick={() => setDraft(null)}>Cancel</button>}
       </div>
-    </>
+    </div>
   );
 }
 
@@ -566,8 +757,17 @@ function Retention() {
   const ret = useQuery({ queryKey: ['retention'], queryFn: () => get<any[]>('/api/admin/retention') });
   const st = useQuery({ queryKey: ['settings'], queryFn: () => get<Record<string, number>>('/api/admin/settings') });
   const [draft, setDraft] = useState<Record<string, number>>({});
-  const saveSettings = useAct(() => put('/api/admin/settings', { values: draft }), ['settings'], 'Settings saved', () => setDraft({}));
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
+  const saveSettings = useAct(() => put('/api/admin/settings', { values: draftRef.current }), ['settings'], 'Settings saved', () => setDraft({}));
   const saveRet = useAct((a: { dataset: string; days: number; legal_hold: boolean }) => put('/api/admin/retention', a), ['retention', 'approvals'], undefined, (r) => toast(r.pending_approval ? 'Reduction sent for second-admin approval' : 'Retention updated'));
+
+  useEffect(() => {
+    if (!Object.keys(draft).length) return;
+    const id = setTimeout(() => saveSettings.mutate(undefined), 800);
+    return () => clearTimeout(id);
+  }, [draft]);
+
   return (
     <>
       <h2 style={{ marginBottom: 8 }}>Retention</h2>
@@ -594,7 +794,7 @@ function Retention() {
         </Field>;
       })}
       {saveSettings.error && <ErrorBox error={saveSettings.error} />}
-      <button className="btn primary" disabled={!Object.keys(draft).length || saveSettings.isPending} onClick={() => saveSettings.mutate(undefined)}>Save settings</button>
+      {saveSettings.isPending && <p style={{ color: 'var(--muted)', fontSize: 12 }}>Saving…</p>}
     </>
   );
 }
@@ -602,7 +802,19 @@ function Retention() {
 function RetRow({ r, onSave }: { r: any; onSave: (days: number, hold: boolean) => void }) {
   const [days, setDays] = useState<number>(r.days);
   const [hold, setHold] = useState<boolean>(r.legal_hold);
-  return <tr><td>{titleCase(r.dataset)}</td><td><input type="number" aria-label={`${r.dataset} days`} min={r.min_days} style={{ width: 90 }} value={days} onChange={(e) => setDays(Number(e.target.value))} /></td><td>{r.min_days}</td><td><input type="checkbox" aria-label={`${r.dataset} legal hold`} checked={hold} onChange={(e) => setHold(e.target.checked)} /></td><td><button className="btn small" disabled={days === r.days && hold === r.legal_hold} onClick={() => onSave(days, hold)}>Save</button></td></tr>;
+  const dirty = days !== r.days || hold !== r.legal_hold;
+  const daysRef = useRef(days);
+  const holdRef = useRef(hold);
+  daysRef.current = days;
+  holdRef.current = hold;
+
+  useEffect(() => {
+    if (!dirty) return;
+    const id = setTimeout(() => onSave(daysRef.current, holdRef.current), 800);
+    return () => clearTimeout(id);
+  }, [days, hold, dirty]);
+
+  return <tr><td>{titleCase(r.dataset)}</td><td><input type="number" aria-label={`${r.dataset} days`} min={r.min_days} style={{ width: 90 }} value={days} onChange={(e) => setDays(Number(e.target.value))} /></td><td>{r.min_days}</td><td><input type="checkbox" aria-label={`${r.dataset} legal hold`} checked={hold} onChange={(e) => setHold(e.target.checked)} /></td><td>{dirty && <span style={{ color: 'var(--muted)', fontSize: 11 }}>Saving…</span>}</td></tr>;
 }
 
 function Health() {

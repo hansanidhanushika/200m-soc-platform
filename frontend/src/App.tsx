@@ -1,8 +1,10 @@
+import { ShieldCheck } from 'lucide-react';
 import { lazy, Suspense, type ReactNode } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { Shell } from './components/Shell';
 import { Loading } from './components/ui';
 import { useAuth } from './lib/auth';
+import { type Me } from './lib/api';
 import Login from './pages/Login';
 
 const Dashboard = lazy(() => import('./pages/Dashboard'));
@@ -49,11 +51,41 @@ const Investigations = lazy(() => import('./pages/Investigations'));
 const InvestigationWorkspace = lazy(() => import('./pages/InvestigationWorkspace'));
 const Admin = lazy(() => import('./pages/Admin'));
 
+function MfaGate({ me, returnTo }: { me: Me; returnTo: string }) {
+  const { logout } = useAuth();
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '100vh', background: 'var(--bg)', padding: 20 }}>
+      <div style={{ maxWidth: 420, width: '100%', background: 'var(--surface)', borderRadius: 12, border: '1px solid var(--border)', padding: '36px 32px', textAlign: 'center' }}>
+        <ShieldCheck size={40} style={{ color: 'var(--accent)', marginBottom: 16 }} />
+        <h2 style={{ margin: '0 0 8px', fontSize: 20 }}>Multi-Factor Authentication Required</h2>
+        <p style={{ color: 'var(--muted)', fontSize: 14, lineHeight: 1.6, margin: '0 0 24px' }}>
+          Your organization requires MFA verification to access the platform. Please verify your identity to continue.
+        </p>
+        {me.auth_mode === 'oidc' ? (
+          <a href={`/api/auth/oidc/step-up?return_to=${encodeURIComponent(returnTo)}`} className="btn primary" style={{ width: '100%', justifyContent: 'center', padding: '12px 20px' }}>
+            Verify with identity provider
+          </a>
+        ) : (
+          <a href={`/login?auth_error=mfa_required&next=${encodeURIComponent(returnTo)}`} className="btn primary" style={{ width: '100%', justifyContent: 'center', padding: '12px 20px' }}>
+            Verify your identity
+          </a>
+        )}
+        <button onClick={logout} className="btn" style={{ width: '100%', justifyContent: 'center', marginTop: 10, padding: '10px 20px' }}>
+          Sign out
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function Guard({ children }: { children: ReactNode }) {
   const { me, loading } = useAuth();
   const loc = useLocation();
   if (loading) return <Loading />;
   if (!me) return <Navigate to="/login" replace state={{ from: loc.pathname + loc.search }} />;
+  if (me.step_up_required && (!me.step_up_until || new Date(me.step_up_until) <= new Date())) {
+    return <MfaGate me={me} returnTo={loc.pathname + loc.search} />;
+  }
   return <>{children}</>;
 }
 

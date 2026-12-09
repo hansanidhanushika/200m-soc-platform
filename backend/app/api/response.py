@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from .. import audit
 from ..db import get_db
-from ..deps import Principal, require, require_step_up
+from ..deps import Principal, _require_step_up_dep, require, require_step_up
 from ..models import ActionRequest, Approval, User
 from ..policy import ACTIONS
 from ..services import response as svc
@@ -87,7 +87,7 @@ class DecisionIn(BaseModel):
 
 
 @router.post("/requests/{rid}/decision")
-def decide(rid: str, body: DecisionIn, p: Principal = Depends(require_step_up), db: Session = Depends(get_db)) -> dict[str, Any]:
+def decide(rid: str, body: DecisionIn, p: Principal = Depends(_require_step_up_dep), db: Session = Depends(get_db)) -> dict[str, Any]:
     r = db.get(ActionRequest, rid)
     if r is None or not p.can_see_client(r.client_id):
         raise HTTPException(404, "not found")
@@ -141,7 +141,7 @@ def guardrails(p: Principal = Depends(require("response.read")), db: Session = D
 def kill_switch(body: KillIn, p: Principal = Depends(require("admin.settings")), db: Session = Depends(get_db)) -> dict[str, Any]:
     # Engaging is allowed without step-up (fail safe); disengaging needs recent MFA.
     if not body.engaged:
-        require_step_up(p)
+        require_step_up(p, db)
     set_setting(db, "response_kill_switch", body.engaged)
     audit.record(db, "response.kill_switch", actor=p.label, actor_id=p.user.id, ip=p.ip, meta={"engaged": body.engaged, "reason": body.reason})
     return {"kill_switch": body.engaged}
@@ -154,7 +154,7 @@ class ProtectedIn(BaseModel):
 
 @router.put("/protected-targets")
 def set_protected(body: ProtectedIn, p: Principal = Depends(require("admin.settings")), db: Session = Depends(get_db)) -> dict[str, Any]:
-    require_step_up(p)
+    require_step_up(p, db)
     clean = sorted({t.strip().lower() for t in body.targets if t.strip() and len(t) <= 255})
     set_setting(db, "protected_targets", clean)
     set_setting(db, "response_policy_version", int(get_setting(db, "response_policy_version", 1)) + 1)

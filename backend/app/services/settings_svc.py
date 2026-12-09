@@ -24,6 +24,7 @@ DEFAULTS: dict[str, Any] = {
     "approval_window_minutes": 240,
     "severity_labels": {"info": "Info", "low": "Low", "medium": "Medium", "high": "High", "critical": "Critical"},
     "uptime_categories": ["Production", "Security", "Monitoring", "Management"],
+    "mfa_required": False,
 }
 
 

@@ -354,8 +354,14 @@ export default function Uptime() {
 
   const rows = useMemo(() => monitorsQ.data?.items ?? [], [monitorsQ.data]);
   const grouped = useMemo(() => groupByCategory(rows, categoryOrder), [rows, categoryOrder]);
-  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
-  const toggleCat = (cat: string) => setCollapsed((c) => ({ ...c, [cat]: !c[cat] }));
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>(() => {
+    try { return JSON.parse(localStorage.getItem('uptime-collapsed') ?? '{}'); } catch { return {}; }
+  });
+  const toggleCat = (cat: string) => setCollapsed((c) => {
+    const next = { ...c, [cat]: !c[cat] };
+    localStorage.setItem('uptime-collapsed', JSON.stringify(next));
+    return next;
+  });
   const selMonitor = sel ? rows.find((m) => m.id === sel) : null;
 
   if (summaryQ.isLoading || monitorsQ.isLoading) return <><PageHead title="Uptime Monitoring" sub="Website availability and response times." /><Loading /></>;
@@ -614,6 +620,21 @@ function MonitorDrawer({ monitor: m, categories, onClose }: { monitor: Monitor; 
         </div>
       </div>
 
+      {confirmDelete && (
+        <div style={{ marginBottom: 16, padding: 14, background: 'var(--bad-bg)', borderRadius: 8, border: '1px solid var(--bad)' }}>
+          <strong style={{ color: 'var(--bad)', fontSize: 13 }}>Delete "{m.name}"?</strong>
+          <p style={{ fontSize: 12, color: 'var(--muted)', margin: '6px 0 10px' }}>This will permanently remove this monitor and all its check history. This action cannot be undone.</p>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button className="btn small" onClick={() => deleteMut.mutate()} disabled={deleteMut.isPending}
+              style={{ background: 'var(--bad)', color: '#fff', border: 'none' }}>
+              <Trash2 size={13} /> {deleteMut.isPending ? 'Deleting…' : 'Delete'}
+            </button>
+            <button className="btn small" onClick={() => setConfirmDelete(false)} disabled={deleteMut.isPending}>Cancel</button>
+          </div>
+          {deleteMut.isError && <div style={{ color: 'var(--bad)', fontSize: 12, marginTop: 8 }}>Failed: {String((deleteMut.error as Error)?.message ?? deleteMut.error)}</div>}
+        </div>
+      )}
+
       {/* 24h stats strip */}
       {checks.length > 0 && (
         <div className="uptime-drawer-stats" style={{ marginBottom: 16 }}>
@@ -660,10 +681,13 @@ function MonitorDrawer({ monitor: m, categories, onClose }: { monitor: Monitor; 
             <label>Fail threshold<input type="number" min={1} max={10} value={form.fail_threshold} onChange={(e) => set('fail_threshold', +e.target.value)} /></label>
           </div>
           <label>Tags (comma-separated)<input type="text" value={form.tags} onChange={(e) => set('tags', e.target.value)} placeholder="prod, api, critical" /></label>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer' }}>
-            <input type="checkbox" className="toggle-switch" checked={form.enabled} onChange={(e) => set('enabled', e.target.checked)} />
-            Enabled
-          </label>
+          <div className="mfa-card" style={{ marginTop: 4, marginBottom: 8 }}>
+            <button type="button" role="switch" className="toggle-switch" aria-checked={form.enabled ? 'true' : 'false'} onClick={() => set('enabled', !form.enabled)} />
+            <div>
+              <div className="mfa-card-label">Enabled</div>
+              <p className="mfa-card-desc">When enabled, this monitor will run checks on schedule.</p>
+            </div>
+          </div>
 
           <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
             <button className="btn primary small" onClick={save} disabled={mutation.isPending}>
@@ -724,20 +748,6 @@ function MonitorDrawer({ monitor: m, categories, onClose }: { monitor: Monitor; 
         {m.created_by && <><dt>Created by</dt><dd>{m.created_by_name || m.created_by}</dd></>}
       </dl>
 
-      {confirmDelete && (
-        <div style={{ marginTop: 16, padding: 14, background: 'var(--bad-bg)', borderRadius: 8, border: '1px solid var(--bad)' }}>
-          <strong style={{ color: 'var(--bad)', fontSize: 13 }}>Delete "{m.name}"?</strong>
-          <p style={{ fontSize: 12, color: 'var(--muted)', margin: '6px 0 10px' }}>This will permanently remove this monitor and all its check history. This action cannot be undone.</p>
-          <div style={{ display: 'flex', gap: 8 }}>
-            <button className="btn small" onClick={() => deleteMut.mutate()} disabled={deleteMut.isPending}
-              style={{ background: 'var(--bad)', color: '#fff', border: 'none' }}>
-              <Trash2 size={13} /> {deleteMut.isPending ? 'Deleting…' : 'Delete'}
-            </button>
-            <button className="btn small" onClick={() => setConfirmDelete(false)} disabled={deleteMut.isPending}>Cancel</button>
-          </div>
-          {deleteMut.isError && <div style={{ color: 'var(--bad)', fontSize: 12, marginTop: 8 }}>Failed: {String((deleteMut.error as Error)?.message ?? deleteMut.error)}</div>}
-        </div>
-      )}
     </Drawer>
   );
 }
@@ -804,10 +814,13 @@ function CreateMonitorDrawer({ categories, onClose }: { categories: string[]; on
           <label>Fail threshold<input type="number" min={1} max={10} value={form.fail_threshold} onChange={(e) => set('fail_threshold', +e.target.value)} /></label>
         </div>
         <label>Tags (comma-separated)<input type="text" value={form.tags} onChange={(e) => set('tags', e.target.value)} placeholder="prod, api, critical" /></label>
-        <label style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer', background: 'var(--soft)', borderRadius: 'var(--radius)', padding: '10px 14px' }}>
-          <input type="checkbox" className="toggle-switch" checked={form.enabled} onChange={(e) => set('enabled', e.target.checked)} />
-          <span><strong style={{ fontSize: 14 }}>Start monitoring immediately</strong><br /><small style={{ color: 'var(--muted)', fontSize: 12 }}>When enabled, checks will begin as soon as the monitor is created.</small></span>
-        </label>
+        <div className="mfa-card" style={{ marginTop: 4, marginBottom: 8 }}>
+          <button type="button" role="switch" className="toggle-switch" aria-checked={form.enabled ? 'true' : 'false'} onClick={() => set('enabled', !form.enabled)} />
+          <div>
+            <div className="mfa-card-label">Start monitoring immediately</div>
+            <p className="mfa-card-desc">When enabled, checks will begin as soon as the monitor is created.</p>
+          </div>
+        </div>
 
         <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
           <button className="btn primary small" onClick={submit} disabled={!valid || mutation.isPending}>

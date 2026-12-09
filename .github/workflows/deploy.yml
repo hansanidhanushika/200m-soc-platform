@@ -59,57 +59,68 @@ jobs:
       contents: read
       packages: read
     steps:
-      - uses: actions/checkout@v4
-      - name: Copy runtime files to server
-        uses: appleboy/scp-action@v1
-        with:
-          host: ${{ secrets.SERVER_HOST }}
-          username: ${{ secrets.SERVER_USER }}
-          key: ${{ secrets.SERVER_SSH_KEY }}
-          port: ${{ secrets.SERVER_PORT || 22 }}
-          source: "docker-compose.yml,deploy/"
-          target: ${{ secrets.SERVER_APP_DIR }}
-          overwrite: true
+      - name: Set up SSH
+        env:
+          SSH_KEY: ${{ secrets.SERVER_SSH_KEY }}
+          SERVER_HOST: ${{ secrets.SERVER_HOST }}
+        run: |
+          mkdir -p ~/.ssh
+          echo "$SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -t ed25519,rsa "$SERVER_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+
       - name: Pull new images and restart
-        uses: appleboy/ssh-action@v1
-        with:
-          host: ${{ secrets.SERVER_HOST }}
-          username: ${{ secrets.SERVER_USER }}
-          key: ${{ secrets.SERVER_SSH_KEY }}
-          port: ${{ secrets.SERVER_PORT || 22 }}
-          script: |
-            set -e
-            cd ${{ secrets.SERVER_APP_DIR }}
-            echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
-            trap 'docker logout ghcr.io >/dev/null 2>&1' EXIT
-            bash deploy/restart-services.sh
-            docker image prune -f
+        env:
+          SERVER_HOST: ${{ secrets.SERVER_HOST }}
+          SERVER_USER: ${{ secrets.SERVER_USER }}
+          APP_DIR: ${{ secrets.SERVER_APP_DIR }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_USER: ${{ github.actor }}
+        run: |
+          set -e
+          SSH="ssh -i ~/.ssh/deploy_key ${SERVER_USER}@${SERVER_HOST}"
+          # Use a temp Docker config dir to avoid docker-credential-desktop
+          DCFG='C:\deploy-docker-config'
+          DENV="\$env:DOCKER_CONFIG='${DCFG}'"
+
+          echo "--- Logging into GHCR on remote ---"
+          $SSH "powershell -Command \"New-Item -ItemType Directory -Path '${DCFG}' -Force | Out-Null; ${DENV}; echo '${GHCR_TOKEN}' | docker login ghcr.io -u '${GHCR_USER}' --password-stdin\""
+
+          echo "--- Pulling new images ---"
+          $SSH "powershell -Command \"${DENV}; cd '${APP_DIR}'; docker compose pull backend web\""
+
+          echo "--- Restarting containers ---"
+          $SSH "powershell -Command \"${DENV}; cd '${APP_DIR}'; docker compose up -d --force-recreate backend web\""
+
+          echo "--- Cleaning up old images ---"
+          $SSH "powershell -Command \"${DENV}; docker image prune -f\""
+
+          echo "--- Logging out and cleaning up ---"
+          $SSH "powershell -Command \"${DENV}; docker logout ghcr.io; Remove-Item -Recurse -Force '${DCFG}'\"" || true
+
       - name: Verify backend health
-        uses: appleboy/ssh-action@v1
-        with:
-          host: ${{ secrets.SERVER_HOST }}
-          username: ${{ secrets.SERVER_USER }}
-          key: ${{ secrets.SERVER_SSH_KEY }}
-          port: ${{ secrets.SERVER_PORT || 22 }}
-          script: |
-            cd ${{ secrets.SERVER_APP_DIR }}
-            echo "--- Container status ---"
-            docker compose ps
-            echo ""
-            echo "--- Waiting for backend health (up to 90s) ---"
-            for i in $(seq 1 18); do
-              status=$(docker inspect --format='{{.State.Health.Status}}' soc-backend-1 2>/dev/null || echo "unknown")
-              if [ "$status" = "healthy" ]; then
-                echo "Backend healthy after $((i * 5))s"
-                exit 0
-              fi
-              echo "  attempt $i: status=$status"
-              sleep 5
-            done
-            echo "Backend NOT healthy after 90s — dumping logs:"
-            echo "--- Backend logs (last 80 lines) ---"
-            docker compose logs backend --tail 80 --no-color
-            echo ""
-            echo "--- Docker events (last 60s) ---"
-            docker events --since 60s --until 0s --filter container=soc-backend-1 2>/dev/null || true
-            exit 1
+        env:
+          SERVER_HOST: ${{ secrets.SERVER_HOST }}
+          SERVER_USER: ${{ secrets.SERVER_USER }}
+          APP_DIR: ${{ secrets.SERVER_APP_DIR }}
+        run: |
+          set -e
+          SSH="ssh -i ~/.ssh/deploy_key ${SERVER_USER}@${SERVER_HOST}"
+
+          echo "--- Container status ---"
+          $SSH "powershell -Command \"cd '${APP_DIR}'; docker compose ps\""
+          echo ""
+          echo "--- Waiting for backend health (up to 90s) ---"
+          for i in $(seq 1 18); do
+            status=$($SSH "docker inspect --format='{{.State.Health.Status}}' soc-backend-1" 2>/dev/null || echo "unknown")
+            if echo "$status" | grep -q "healthy"; then
+              echo "Backend healthy after $((i * 5))s"
+              exit 0
+            fi
+            echo "  attempt $i: status=$status"
+            sleep 5
+          done
+          echo "Backend NOT healthy after 90s — dumping logs:"
+          echo "--- Backend logs (last 80 lines) ---"
+          $SSH "powershell -Command \"cd '${APP_DIR}'; docker compose logs backend --tail 80 --no-color\""
+          exit 1

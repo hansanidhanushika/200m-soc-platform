@@ -94,7 +94,7 @@ function FieldInput({ f, value, onChange, editing }: { f: FieldSpec; value: any;
   const hint = [f.help, f.secret && editing ? 'Leave blank to keep the stored secret.' : ''].filter(Boolean).join(' ');
   let input;
   if (f.type === 'textarea' || f.type === 'file') input = <textarea id={id} className="mono" value={value ?? ''} onChange={(e) => onChange(e.target.value)} placeholder={f.secret && editing ? '••••••••' : ''} />;
-  else if (f.type === 'bool') input = <input id={id} type="checkbox" checked={!!value} onChange={(e) => onChange(e.target.checked)} />;
+  else if (f.type === 'bool') input = <button id={id} type="button" role="switch" className="toggle-switch" aria-checked={value ? 'true' : 'false'} onClick={() => onChange(!value)} />;
   else if (f.type === 'list') input = <input id={id} value={Array.isArray(value) ? value.join(', ') : value ?? ''} onChange={(e) => onChange(e.target.value)} placeholder="comma separated" />;
   else input = <input id={id} type={f.secret || f.type === 'password' ? 'password' : f.type === 'number' ? 'number' : 'text'} autoComplete="off" value={value ?? ''} onChange={(e) => onChange(f.type === 'number' ? (e.target.value === '' ? '' : Number(e.target.value)) : e.target.value)} placeholder={f.secret && editing ? '••••••••' : ''} />;
   return <Field label={`${f.label}${f.required && !(f.secret && editing) ? ' *' : ''}`} hint={hint || undefined} id={id}>{input}</Field>;

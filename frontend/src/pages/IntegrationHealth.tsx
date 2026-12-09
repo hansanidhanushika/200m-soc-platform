@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { Activity, AlertTriangle, CheckCircle2, Pause, Server, XCircle } from 'lucide-react';
+import { Activity, AlertTriangle, CheckCircle2, ExternalLink, Pause, Server, Wifi, WifiOff, XCircle } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Drawer, Empty, ErrorBox, Loading, PageHead, SearchBox } from '../components/ui';
 import { get } from '../lib/api';
@@ -122,20 +122,28 @@ export default function IntegrationHealth() {
         <div className="uptime-grid">
           {rows.map((t) => {
             const meta = STATUS_META[t.health_status] ?? STATUS_META.disabled;
+            const isConnected = t.enabled && (t.health_status === 'healthy' || t.health_status === 'degraded');
+            const url = (t.config as Record<string, unknown>)?.url as string | undefined;
             return (
-              <button key={t.id} type="button" className="uptime-card" onClick={() => setSel(t.id)}>
+              <button key={t.id} type="button" className="uptime-card" data-status={t.health_status === 'healthy' ? 'up' : t.health_status === 'down' ? 'down' : undefined} onClick={() => setSel(t.id)}>
                 <div className="uptime-card-header">
                   <span className="uptime-card-status" style={{ background: meta.bg, color: meta.color }}>
                     <meta.icon size={13} />{meta.label}
                   </span>
-                  <span className="uptime-card-type"><Server size={13} />{t.label}</span>
+                  <span className={`integration-conn-badge${isConnected ? ' connected' : ' disconnected'}`}>
+                    {isConnected ? <><Wifi size={12} />Connected</> : <><WifiOff size={12} />Disconnected</>}
+                  </span>
                 </div>
                 <div className="uptime-card-name">{t.name}</div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <span className="uptime-card-type"><Server size={13} />{t.label}</span>
+                  {url && <span className="uptime-card-url">{url}</span>}
+                </div>
                 <HealthBar tool={t} />
                 <div className="uptime-card-stats">
                   <div><small>Lag</small><strong style={{ color: t.health?.lag_seconds != null ? lagColor(t.health.lag_seconds) : undefined }}>{t.health?.lag_seconds != null ? `${Math.round(t.health.lag_seconds)}s` : '—'}</strong></div>
                   <div><small>Items today</small><strong>{t.health?.items_today ?? 0}</strong></div>
-                  <div><small>Last sync</small><strong>{t.health?.last_success_at ? ago(t.health.last_success_at) : '—'}</strong></div>
+                  <div><small>Last check</small><strong>{t.health?.last_attempt_at ? ago(t.health.last_attempt_at) : '—'}</strong></div>
                   <div><small>Errors</small><strong style={{ color: t.health?.error_count ? 'var(--bad)' : undefined }}>{t.health?.error_count ?? 0}</strong></div>
                 </div>
                 {t.health?.last_error && (
@@ -150,15 +158,17 @@ export default function IntegrationHealth() {
       ) : (
         <div className="table-wrap">
           <table>
-            <thead><tr><th>Status</th><th>Tool</th><th>Type</th><th>Last sync</th><th>Lag</th><th>Items today</th><th>Total</th><th>Errors</th></tr></thead>
+            <thead><tr><th>Status</th><th>Tool</th><th>Type</th><th>Connection</th><th>Last check</th><th>Lag</th><th>Items today</th><th>Total</th><th>Errors</th></tr></thead>
             <tbody>{rows.map((t) => {
               const meta = STATUS_META[t.health_status] ?? STATUS_META.disabled;
+              const isConnected = t.enabled && (t.health_status === 'healthy' || t.health_status === 'degraded');
               return (
                 <tr key={t.id} tabIndex={0} style={{ cursor: 'pointer' }} onClick={() => setSel(t.id)} onKeyDown={(e) => e.key === 'Enter' && setSel(t.id)}>
                   <td><span className="row" style={{ gap: 6, alignItems: 'center' }}><meta.icon size={14} style={{ color: meta.color }} />{meta.label}</span></td>
                   <td style={{ fontWeight: 600 }}>{t.name}</td>
                   <td>{t.label}</td>
-                  <td>{t.health?.last_success_at ? ago(t.health.last_success_at) : '—'}</td>
+                  <td><span className={`integration-conn-badge${isConnected ? ' connected' : ' disconnected'}`} style={{ fontSize: 11 }}>{isConnected ? <><Wifi size={11} />Connected</> : <><WifiOff size={11} />Disconnected</>}</span></td>
+                  <td>{t.health?.last_attempt_at ? ago(t.health.last_attempt_at) : '—'}</td>
                   <td style={{ color: t.health?.lag_seconds != null ? lagColor(t.health.lag_seconds) : undefined }}>{t.health?.lag_seconds != null ? `${Math.round(t.health.lag_seconds)}s` : '—'}</td>
                   <td>{t.health?.items_today ?? 0}</td>
                   <td>{t.health?.items_total?.toLocaleString() ?? 0}</td>
@@ -179,16 +189,27 @@ export default function IntegrationHealth() {
 function ToolDrawer({ tool: t, onClose }: { tool: ToolHealth; onClose: () => void }) {
   const meta = STATUS_META[t.health_status] ?? STATUS_META.disabled;
   const h = t.health;
+  const isConnected = t.enabled && (t.health_status === 'healthy' || t.health_status === 'degraded');
+  const url = (t.config as Record<string, unknown>)?.url as string | undefined;
   return (
     <Drawer title={t.name} onClose={onClose}>
-      <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 16 }}>
+      <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 12, flexWrap: 'wrap' }}>
         <span className="uptime-card-status" style={{ background: meta.bg, color: meta.color }}>
           <meta.icon size={14} />{meta.label}
         </span>
         <span style={{ color: 'var(--muted)', display: 'flex', alignItems: 'center', gap: 4 }}>
           <Server size={14} />{t.label}
         </span>
+        <span className={`integration-conn-badge${isConnected ? ' connected' : ' disconnected'}`}>
+          {isConnected ? <><Wifi size={12} />Connected</> : <><WifiOff size={12} />Disconnected</>}
+        </span>
       </div>
+      {url && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 16, padding: '6px 10px', borderRadius: 'var(--radius-sm)', background: 'var(--soft)', fontSize: 12, fontFamily: 'var(--font-mono)', color: 'var(--muted)', overflow: 'hidden' }}>
+          <ExternalLink size={13} style={{ flexShrink: 0 }} />
+          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{url}</span>
+        </div>
+      )}
 
       <dl className="kv">
         <dt>Type</dt><dd>{t.type}</dd>

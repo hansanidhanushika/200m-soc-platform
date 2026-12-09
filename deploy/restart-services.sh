@@ -15,8 +15,14 @@ fi
 docker compose pull backend web
 log=$(mktemp)
 trap 'rm -f "$log"' EXIT
-if docker compose up -d --remove-orphans >"$log" 2>&1; then
+if docker compose up -d --force-recreate --remove-orphans backend web >"$log" 2>&1; then
   cat "$log"
+  echo "--- Verifying deploy ---"
+  for svc in backend web; do
+    created=$(docker inspect "soc-${svc}-1" --format '{{.Created}}' 2>/dev/null || echo "unknown")
+    image=$(docker inspect "soc-${svc}-1" --format '{{.Config.Image}}' 2>/dev/null || echo "unknown")
+    echo "  ${svc}: image=${image} created=${created}"
+  done
   exit 0
 else
   status=$?
@@ -32,4 +38,4 @@ fi
 echo 'Recovering conflicting SOC application containers; retrying once.' >&2
 # Named database, Redis, Keycloak, and report volumes are left in place.
 docker compose rm --stop --force backend web
-docker compose up -d --remove-orphans
+docker compose up -d --force-recreate --remove-orphans backend web

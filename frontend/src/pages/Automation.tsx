@@ -147,7 +147,7 @@ function DestModal({ onClose }: { onClose: () => void }) {
   );
 }
 
-const EVENTS = ['alert.created', 'server.down', 'case.created', 'sla.breached', 'approval.pending'];
+const EVENTS = ['alert.created', 'server.down', 'case.created', 'sla.breached', 'approval.pending', 'ddos.attack_started', 'ddos.attack_stopped', 'ddos.mitigation_active'];
 function RuleModal({ dests, onClose }: { dests: any[]; onClose: () => void }) {
   const [v, setV] = useState({ name: '', event_types: ['alert.created'] as string[], min_severity: 'high', destinations: [] as string[], escalate_after_minutes: 0, escalation_destinations: [] as string[], detail_level: 'summary' });
   const m = useAct(() => post('/api/notifications/rules', v), ['nrules'], 'Rule added', onClose);

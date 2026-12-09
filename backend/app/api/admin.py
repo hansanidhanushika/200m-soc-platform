@@ -33,7 +33,7 @@ router = APIRouter(prefix="/api", tags=["admin"])
 # ------------------------------------------------------------------------ users
 def user_out(db: Session, u: User, *, viewer_is_superadmin: bool = False) -> dict[str, Any]:
     cids = list(db.execute(select(ClientMembership.client_id).where(ClientMembership.user_id == u.id)).scalars())
-    return {"id": u.id, "email": u.email, "name": u.name, "role": u.role, "is_primary_superadmin": is_primary_superadmin_account(u) if viewer_is_superadmin else None, "grants": u.grants, "denied": u.denied, "all_clients": u.all_clients, "client_ids": cids, "active": u.active, "identity_status": "local" if u.subject.startswith("dev:") else "pending" if u.subject.startswith("pending:") else "linked", "last_login_at": iso(u.last_login_at)}
+    return {"id": u.id, "email": u.email, "name": u.name, "role": u.role, "is_primary_superadmin": is_primary_superadmin_account(u) if viewer_is_superadmin else None, "grants": u.grants, "denied": u.denied, "all_clients": u.all_clients, "client_ids": cids, "active": u.active, "mfa_enabled": u.mfa_enabled, "identity_status": "local" if u.subject.startswith("dev:") else "pending" if u.subject.startswith("pending:") else "linked", "last_login_at": iso(u.last_login_at)}
 
 
 @router.get("/admin/users")
@@ -519,6 +519,34 @@ def put_settings(body: SettingsIn, p: Principal = Depends(require_admin_step_up(
         set_setting(db, k, v)
     audit.record(db, "settings.update", actor=p.label, actor_id=p.user.id, ip=p.ip, meta=body.values)
     return {k: get_setting(db, k) for k in EDITABLE}
+
+
+@router.get("/admin/mfa")
+def get_mfa_status(p: Principal = Depends(require("admin.settings")), db: Session = Depends(get_db)) -> dict[str, bool]:
+    return {"enabled": bool(get_setting(db, "mfa_required", False))}
+
+
+class MfaToggleIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    enabled: bool
+
+
+@router.put("/admin/mfa")
+def set_mfa_status(body: MfaToggleIn, p: Principal = Depends(require_admin_step_up("admin.settings")), db: Session = Depends(get_db)) -> dict[str, bool]:
+    set_setting(db, "mfa_required", body.enabled)
+    audit.record(db, "mfa.toggle", actor=p.label, actor_id=p.user.id, ip=p.ip, meta={"enabled": body.enabled})
+    return {"enabled": body.enabled}
+
+
+@router.patch("/admin/users/{uid}/mfa")
+def toggle_user_mfa(uid: str, body: MfaToggleIn, p: Principal = Depends(require("admin.users")), db: Session = Depends(get_db)) -> dict[str, Any]:
+    u = db.get(User, uid)
+    if u is None:
+        raise HTTPException(404, "user not found")
+    u.mfa_enabled = body.enabled
+    audit.record(db, "user.mfa_toggle", actor=p.label, actor_id=p.user.id, ip=p.ip, meta={"user_id": uid, "email": u.email, "enabled": body.enabled})
+    db.commit()
+    return {"id": u.id, "mfa_enabled": u.mfa_enabled}
 
 
 @router.get("/admin/uptime-categories")
