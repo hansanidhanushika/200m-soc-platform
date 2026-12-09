@@ -203,8 +203,8 @@ function ProviderDrawer({ id, onClose }: { id: string | 'new'; onClose: () => vo
           <input type="password" value={form.api_token} onChange={(e) => set('api_token', e.target.value)} placeholder={isNew ? 'Enter API token' : 'Leave blank to keep existing'} maxLength={2000} autoComplete="off" />
           {!isNew && detail?.has_token && <span className="field-hint">Token is set. Enter a new value to replace.</span>}
         </label>
-        <div className="mfa-card" style={{ marginTop: 4, marginBottom: 0 }}>
-          <button type="button" role="switch" className="toggle-switch" aria-checked={form.enabled} onClick={() => set('enabled', !form.enabled)} />
+        <div className="mfa-card" style={{ marginTop: 4, marginBottom: 8 }}>
+          <button type="button" role="switch" className="toggle-switch" aria-checked={form.enabled ? 'true' : 'false'} onClick={() => set('enabled', !form.enabled)} />
           <div>
             <div className="mfa-card-label">Enabled</div>
             <p className="mfa-card-desc">When enabled, this provider will be polled for DDoS events on schedule.</p>
