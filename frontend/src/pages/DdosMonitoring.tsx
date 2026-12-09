@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, CheckCircle2, Cloud, Plus, Save, Shield, Trash2, Wifi, X, Zap } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Cloud, Plus, Save, Shield, Trash2, Wifi, WifiOff, X, Zap } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Drawer, Empty, ErrorBox, Loading, PageHead, SearchBox } from '../components/ui';
 import { del, get, patch as apiPatch, post } from '../lib/api';
@@ -110,15 +110,18 @@ function KpiRow({ summary, tab, setTab }: { summary: Summary; tab: string; setTa
 // ------------------------------------------------------------------ provider card
 function ProviderCard({ provider, onClick }: { provider: Provider; onClick: () => void }) {
   const meta = STATUS_META[provider.status] ?? STATUS_META.draft;
-  const Icon = meta.icon;
+  const isConnected = provider.status === 'connected';
   return (
-    <button className="uptime-card" onClick={onClick} type="button">
-      <div className="uptime-card-top">
-        <span className="uptime-card-name">{provider.name}</span>
-        <span className="uptime-badge" style={{ color: meta.color, background: meta.bg }}>
-          <Icon size={12} /> {meta.label}
+    <button className="uptime-card" data-status={isConnected ? 'up' : provider.status === 'error' ? 'down' : undefined} onClick={onClick} type="button">
+      <div className="uptime-card-header">
+        <span className="uptime-card-status" style={{ background: meta.bg, color: meta.color }}>
+          <meta.icon size={13} />{meta.label}
+        </span>
+        <span className={`integration-conn-badge${isConnected ? ' connected' : ' disconnected'}`}>
+          {isConnected ? <><Wifi size={12} />Connected</> : <><WifiOff size={12} />Disconnected</>}
         </span>
       </div>
+      <div className="uptime-card-name">{provider.name}</div>
       <div className="uptime-card-url">{provider.provider_type} — {provider.api_url || 'No URL configured'}</div>
       <div className="uptime-card-meta">
         {provider.last_check_at && <span>Last check: {ago(provider.last_check_at)}</span>}
@@ -203,9 +206,13 @@ function ProviderDrawer({ id, onClose }: { id: string | 'new'; onClose: () => vo
           <input type="password" value={form.api_token} onChange={(e) => set('api_token', e.target.value)} placeholder={isNew ? 'Enter API token' : 'Leave blank to keep existing'} maxLength={2000} autoComplete="off" />
           {!isNew && detail?.has_token && <span className="field-hint">Token is set. Enter a new value to replace.</span>}
         </label>
-        <label className="checkbox-label">
-          <input type="checkbox" checked={form.enabled} onChange={(e) => set('enabled', e.target.checked)} /> Enabled
-        </label>
+        <div className="mfa-card" style={{ marginTop: 4, marginBottom: 0 }}>
+          <button type="button" role="switch" className="toggle-switch" aria-checked={form.enabled} onClick={() => set('enabled', !form.enabled)} />
+          <div>
+            <div className="mfa-card-label">Enabled</div>
+            <p className="mfa-card-desc">When enabled, this provider will be polled for DDoS events on schedule.</p>
+          </div>
+        </div>
 
         {save.error && <div className="error" role="alert">{save.error instanceof Error ? save.error.message : 'Save failed'}</div>}
 
