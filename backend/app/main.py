@@ -38,6 +38,9 @@ def create_app() -> FastAPI:
             overrides = _gs(db, "role_permissions")
             if overrides:
                 set_role_overrides(overrides)
+        from .seed import _seed_ddos_traffic
+        with session_scope() as db:
+            _seed_ddos_traffic(db)
         from .services.geoip import init as geoip_init
         geoip_init()
         from .workers.runner import start_workers, stop_workers

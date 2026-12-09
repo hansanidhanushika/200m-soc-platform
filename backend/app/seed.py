@@ -4,7 +4,7 @@ from __future__ import annotations
 import random
 from datetime import timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from .config import get_settings
@@ -17,6 +17,8 @@ from .models import (
     ClientMembership,
     ConnectorState,
     ControlResult,
+    DdosProvider,
+    DdosTrafficSample,
     Finding,
     InvestigationTemplate,
     RetentionPolicy,
@@ -273,6 +275,35 @@ INVESTIGATION_TEMPLATES = [
 ]
 
 
+def _seed_ddos_traffic(db: Session) -> None:
+    providers = db.execute(select(DdosProvider)).scalars().all()
+    for prov in providers:
+        latest = db.execute(
+            select(DdosTrafficSample.sampled_at)
+            .where(DdosTrafficSample.provider_id == prov.id)
+            .order_by(DdosTrafficSample.sampled_at.desc())
+            .limit(1)
+        ).scalar_one_or_none()
+        if latest and (utcnow() - latest).total_seconds() < 6 * 3600:
+            continue
+        db.execute(delete(DdosTrafficSample).where(DdosTrafficSample.provider_id == prov.id))
+        rnd = random.Random(42)
+        now = utcnow()
+        base_bps = 500_000_000
+        for i in range(72):
+            t = now - timedelta(minutes=(71 - i) * 5)
+            noise = rnd.gauss(0, 0.15)
+            multiplier = 1 + noise
+            if rnd.random() > 0.92:
+                multiplier += rnd.uniform(1.5, 4.0)
+            db.add(DdosTrafficSample(
+                provider_id=prov.id, sampled_at=t,
+                bps_in=max(0, base_bps * multiplier),
+                bps_out=max(0, base_bps * 0.3 * (1 + rnd.gauss(0, 0.1))),
+            ))
+    db.flush()
+
+
 def seed_defaults(db: Session) -> None:
     active_policy(db)
     for name, sev, tasks in TEMPLATES:
@@ -292,6 +323,7 @@ def seed_defaults(db: Session) -> None:
                 severity_default=t["severity_default"], mitre_techniques=t["mitre_techniques"],
                 phases=t["phases"], created_by="system",
             ))
+    _seed_ddos_traffic(db)
     db.flush()
 
 
