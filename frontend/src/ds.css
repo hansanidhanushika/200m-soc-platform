@@ -348,8 +348,11 @@ html[data-theme] .uptime-category-section > .uptime-grid { padding: 14px; grid-t
 /* ================================================================ phase 4: admin polish */
 
 /* MFA toggle card */
-html[data-theme] .mfa-card { display: flex; align-items: center; gap: 14px; padding: 14px 18px; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius); margin-bottom: 16px; transition: border-color .15s; }
-html[data-theme] .mfa-card:has([aria-checked=true]) { border-color: color-mix(in srgb, var(--ok) 40%, var(--border)); }
+html[data-theme] .mfa-card { display: flex; align-items: center; gap: 14px; padding: 14px 18px; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius); margin-bottom: 16px; transition: border-color .2s var(--ease), background .2s var(--ease), box-shadow .2s var(--ease); }
+html[data-theme] .mfa-card:hover { border-color: var(--hover-border); background: var(--hover-surface); box-shadow: 0 2px 8px color-mix(in srgb, var(--text) 5%, transparent); }
+html[data-theme] .mfa-card:active { transform: scale(.995); }
+html[data-theme] .mfa-card-on { border-color: color-mix(in srgb, var(--ok) 40%, var(--border)); background: color-mix(in srgb, var(--ok) 4%, var(--surface-2)); }
+html[data-theme] .mfa-card-on:hover { border-color: var(--ok); background: color-mix(in srgb, var(--ok) 8%, var(--surface-2)); }
 html[data-theme] .mfa-card-label { font-size: 14px; font-weight: 600; color: var(--text); }
 html[data-theme] .mfa-card-desc { margin: 3px 0 0; font-size: 13px; color: var(--muted); line-height: 1.45; }
 html[data-theme] .toggle-switch { position: relative; width: 44px; height: 24px; border-radius: 12px; border: none; cursor: pointer; flex-shrink: 0; transition: background .2s var(--ease), opacity .15s; }
