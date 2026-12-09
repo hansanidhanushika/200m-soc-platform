@@ -660,8 +660,8 @@ function MonitorDrawer({ monitor: m, categories, onClose }: { monitor: Monitor; 
             <label>Fail threshold<input type="number" min={1} max={10} value={form.fail_threshold} onChange={(e) => set('fail_threshold', +e.target.value)} /></label>
           </div>
           <label>Tags (comma-separated)<input type="text" value={form.tags} onChange={(e) => set('tags', e.target.value)} placeholder="prod, api, critical" /></label>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
-            <input type="checkbox" checked={form.enabled} onChange={(e) => set('enabled', e.target.checked)} style={{ width: 16, height: 16 }} />
+          <label style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer' }}>
+            <input type="checkbox" className="toggle-switch" checked={form.enabled} onChange={(e) => set('enabled', e.target.checked)} />
             Enabled
           </label>
 
@@ -804,9 +804,9 @@ function CreateMonitorDrawer({ categories, onClose }: { categories: string[]; on
           <label>Fail threshold<input type="number" min={1} max={10} value={form.fail_threshold} onChange={(e) => set('fail_threshold', +e.target.value)} /></label>
         </div>
         <label>Tags (comma-separated)<input type="text" value={form.tags} onChange={(e) => set('tags', e.target.value)} placeholder="prod, api, critical" /></label>
-        <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
-          <input type="checkbox" checked={form.enabled} onChange={(e) => set('enabled', e.target.checked)} style={{ width: 16, height: 16 }} />
-          Start monitoring immediately
+        <label style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer', background: 'var(--soft)', borderRadius: 'var(--radius)', padding: '10px 14px' }}>
+          <input type="checkbox" className="toggle-switch" checked={form.enabled} onChange={(e) => set('enabled', e.target.checked)} />
+          <span><strong style={{ fontSize: 14 }}>Start monitoring immediately</strong><br /><small style={{ color: 'var(--muted)', fontSize: 12 }}>When enabled, checks will begin as soon as the monitor is created.</small></span>
         </label>
 
         <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
