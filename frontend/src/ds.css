@@ -355,15 +355,22 @@ html[data-theme] .mfa-card-on { border-color: color-mix(in srgb, var(--ok) 40%, 
 html[data-theme] .mfa-card-on:hover { border-color: var(--ok); background: color-mix(in srgb, var(--ok) 8%, var(--surface-2)); }
 html[data-theme] .mfa-card-label { font-size: 14px; font-weight: 600; color: var(--text); }
 html[data-theme] .mfa-card-desc { margin: 3px 0 0; font-size: 13px; color: var(--muted); line-height: 1.45; }
-html[data-theme] .toggle-switch { position: relative; width: 44px; height: 24px; border-radius: 12px; border: none; cursor: pointer; flex-shrink: 0; transition: background .2s var(--ease), opacity .15s; }
-html[data-theme] .toggle-switch[aria-checked=true] { background: var(--ok); }
-html[data-theme] .toggle-switch[aria-checked=false] { background: var(--control-border); }
+html[data-theme] .toggle-switch { position: relative; width: 50px; height: 28px; border-radius: 14px; border: 2px solid transparent; cursor: pointer; flex-shrink: 0; transition: background .25s var(--ease), border-color .25s var(--ease), box-shadow .25s var(--ease); outline: none; }
+html[data-theme] .toggle-switch[aria-checked=true] { background: var(--ok); border-color: color-mix(in srgb, var(--ok) 60%, transparent); box-shadow: 0 0 10px color-mix(in srgb, var(--ok) 30%, transparent); }
+html[data-theme] .toggle-switch[aria-checked=false] { background: var(--control-border); border-color: transparent; }
+html[data-theme] .toggle-switch:hover:not(:disabled) { box-shadow: 0 0 12px color-mix(in srgb, var(--accent) 25%, transparent); }
+html[data-theme] .toggle-switch[aria-checked=true]:hover:not(:disabled) { box-shadow: 0 0 14px color-mix(in srgb, var(--ok) 40%, transparent); }
+html[data-theme] .toggle-switch:focus-visible { box-shadow: 0 0 0 2px var(--focus); }
+html[data-theme] .toggle-switch:active:not(:disabled)::after { width: 22px; }
 html[data-theme] .toggle-switch:disabled { opacity: .5; cursor: not-allowed; }
-html[data-theme] .toggle-switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.18); transition: left .2s var(--ease); }
-html[data-theme] .toggle-switch[aria-checked=true]::after { left: 23px; }
-html[data-theme] .toggle-switch-sm { width: 36px; height: 20px; border-radius: 10px; }
-html[data-theme] .toggle-switch-sm::after { top: 2px; left: 2px; width: 16px; height: 16px; }
-html[data-theme] .toggle-switch-sm[aria-checked=true]::after { left: 18px; }
+html[data-theme] .toggle-switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.2); transition: left .25s var(--ease), width .15s var(--ease); }
+html[data-theme] .toggle-switch[aria-checked=true]::after { left: 25px; }
+html[data-theme] .toggle-switch[aria-checked=true]:active:not(:disabled)::after { left: 21px; }
+html[data-theme] .toggle-switch-sm { width: 40px; height: 22px; border-radius: 11px; }
+html[data-theme] .toggle-switch-sm::after { top: 2px; left: 2px; width: 14px; height: 14px; }
+html[data-theme] .toggle-switch-sm[aria-checked=true]::after { left: 20px; }
+html[data-theme] .toggle-switch-sm:active:not(:disabled)::after { width: 18px; }
+html[data-theme] .toggle-switch-sm[aria-checked=true]:active:not(:disabled)::after { left: 16px; }
 
 /* Category editor: tighter layout, visible inputs */
 html[data-theme] .main-shell .cat-editor input[type=text] { background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm); color: var(--text); padding: 6px 10px; font-size: 13px; width: 100%; transition: border-color .15s; }
