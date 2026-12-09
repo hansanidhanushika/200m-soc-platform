@@ -681,10 +681,13 @@ function MonitorDrawer({ monitor: m, categories, onClose }: { monitor: Monitor; 
             <label>Fail threshold<input type="number" min={1} max={10} value={form.fail_threshold} onChange={(e) => set('fail_threshold', +e.target.value)} /></label>
           </div>
           <label>Tags (comma-separated)<input type="text" value={form.tags} onChange={(e) => set('tags', e.target.value)} placeholder="prod, api, critical" /></label>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
-            <input type="checkbox" checked={form.enabled} onChange={(e) => set('enabled', e.target.checked)} style={{ width: 16, height: 16 }} />
-            Enabled
-          </label>
+          <div className="mfa-card" style={{ marginTop: 4, marginBottom: 8 }}>
+            <button type="button" role="switch" className="toggle-switch" aria-checked={form.enabled ? 'true' : 'false'} onClick={() => set('enabled', !form.enabled)} />
+            <div>
+              <div className="mfa-card-label">Enabled</div>
+              <p className="mfa-card-desc">When enabled, this monitor will run checks on schedule.</p>
+            </div>
+          </div>
 
           <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
             <button className="btn primary small" onClick={save} disabled={mutation.isPending}>
@@ -811,10 +814,13 @@ function CreateMonitorDrawer({ categories, onClose }: { categories: string[]; on
           <label>Fail threshold<input type="number" min={1} max={10} value={form.fail_threshold} onChange={(e) => set('fail_threshold', +e.target.value)} /></label>
         </div>
         <label>Tags (comma-separated)<input type="text" value={form.tags} onChange={(e) => set('tags', e.target.value)} placeholder="prod, api, critical" /></label>
-        <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
-          <input type="checkbox" checked={form.enabled} onChange={(e) => set('enabled', e.target.checked)} style={{ width: 16, height: 16 }} />
-          Start monitoring immediately
-        </label>
+        <div className="mfa-card" style={{ marginTop: 4, marginBottom: 8 }}>
+          <button type="button" role="switch" className="toggle-switch" aria-checked={form.enabled ? 'true' : 'false'} onClick={() => set('enabled', !form.enabled)} />
+          <div>
+            <div className="mfa-card-label">Start monitoring immediately</div>
+            <p className="mfa-card-desc">When enabled, checks will begin as soon as the monitor is created.</p>
+          </div>
+        </div>
 
         <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
           <button className="btn primary small" onClick={submit} disabled={!valid || mutation.isPending}>
