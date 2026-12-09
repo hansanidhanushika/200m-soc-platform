@@ -429,6 +429,28 @@ def list_users(client: httpx.Client) -> list[dict[str, Any]]:
     return out
 
 
+def set_realm_otp_required(client: httpx.Client, required: bool) -> None:
+    """Add or remove CONFIGURE_TOTP from every user's required actions.
+
+    When *required* is True, users who have not yet configured OTP will be prompted
+    at their next login by Keycloak (browser-flow conditional OTP becomes mandatory).
+    When False, the required action is removed so users are no longer prompted.
+    """
+    for u in _paged(client, "/users", "users"):
+        uid = str(u["id"])
+        actions: list[str] = u.get("requiredActions") or []
+        has_totp_action = "CONFIGURE_TOTP" in actions
+        if required and not has_totp_action:
+            actions.append("CONFIGURE_TOTP")
+        elif not required and has_totp_action:
+            actions.remove("CONFIGURE_TOTP")
+        else:
+            continue
+        r = _call(client, "PUT", f"/users/{quote(uid, safe='')}", json={"requiredActions": actions})
+        if r.status_code not in (200, 204):
+            raise KcError(f"could not update required actions for user {u.get('email', uid)}")
+
+
 def service_account_roles(client: httpx.Client) -> list[str] | None:
     """The realm-management roles the soc-admin service account holds (best effort; None if Keycloak will not say).
     Read through the service account user's role mappings, which needs only user management."""

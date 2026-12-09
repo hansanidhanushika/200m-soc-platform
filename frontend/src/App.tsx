@@ -55,15 +55,26 @@ function MfaGate({ me, returnTo }: { me: Me; returnTo: string }) {
   const { logout } = useAuth();
   return (
     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '100vh', background: 'var(--bg)', padding: 20 }}>
-      <div style={{ maxWidth: 420, width: '100%', background: 'var(--surface)', borderRadius: 12, border: '1px solid var(--border)', padding: '36px 32px', textAlign: 'center' }}>
+      <div style={{ maxWidth: 440, width: '100%', background: 'var(--surface)', borderRadius: 12, border: '1px solid var(--border)', padding: '36px 32px', textAlign: 'center' }}>
         <ShieldCheck size={40} style={{ color: 'var(--accent)', marginBottom: 16 }} />
         <h2 style={{ margin: '0 0 8px', fontSize: 20 }}>Multi-Factor Authentication Required</h2>
-        <p style={{ color: 'var(--muted)', fontSize: 14, lineHeight: 1.6, margin: '0 0 24px' }}>
-          Your organization requires MFA verification to access the platform. Please verify your identity to continue.
+        <p style={{ color: 'var(--muted)', fontSize: 14, lineHeight: 1.6, margin: '0 0 20px' }}>
+          Your organization requires MFA verification to access the platform.
+          {me.auth_mode === 'oidc'
+            ? ' You will be redirected to verify with your authenticator app (Google Authenticator).'
+            : ' Please enter your password and authenticator code to continue.'}
         </p>
+        <div style={{ background: 'var(--surface-2)', borderRadius: 8, padding: '12px 16px', marginBottom: 20, fontSize: 13, color: 'var(--muted)', lineHeight: 1.6, textAlign: 'left' }}>
+          <strong style={{ color: 'var(--text)' }}>How it works:</strong>
+          <ol style={{ margin: '6px 0 0', paddingLeft: 20 }}>
+            <li>Click the button below to start verification</li>
+            <li>Open Google Authenticator on your phone</li>
+            <li>Enter the 6-digit code when prompted</li>
+          </ol>
+        </div>
         {me.auth_mode === 'oidc' ? (
           <a href={`/api/auth/oidc/step-up?return_to=${encodeURIComponent(returnTo)}`} className="btn primary" style={{ width: '100%', justifyContent: 'center', padding: '12px 20px' }}>
-            Verify with identity provider
+            Verify with Google Authenticator
           </a>
         ) : (
           <a href={`/login?auth_error=mfa_required&next=${encodeURIComponent(returnTo)}`} className="btn primary" style={{ width: '100%', justifyContent: 'center', padding: '12px 20px' }}>

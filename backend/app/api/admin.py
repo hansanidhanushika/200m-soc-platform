@@ -534,6 +534,11 @@ class MfaToggleIn(BaseModel):
 @router.put("/admin/mfa")
 def set_mfa_status(body: MfaToggleIn, p: Principal = Depends(require_admin_step_up("admin.settings")), db: Session = Depends(get_db)) -> dict[str, bool]:
     set_setting(db, "mfa_required", body.enabled)
+    s = get_settings()
+    if s.auth_mode == "oidc" and kc.configured():
+        import httpx
+        with httpx.Client(timeout=10.0) as client:
+            kc.set_realm_otp_required(client, body.enabled)
     audit.record(db, "mfa.toggle", actor=p.label, actor_id=p.user.id, ip=p.ip, meta={"enabled": body.enabled})
     return {"enabled": body.enabled}
 
@@ -544,6 +549,21 @@ def toggle_user_mfa(uid: str, body: MfaToggleIn, p: Principal = Depends(require(
     if u is None:
         raise HTTPException(404, "user not found")
     u.mfa_enabled = body.enabled
+    s = get_settings()
+    if s.auth_mode == "oidc" and kc.configured() and u.subject and not u.subject.startswith(("dev:", "pending:")):
+        import httpx
+        with httpx.Client(timeout=10.0) as client:
+            kc_uid = kc.find_user_id(client, u.email)
+            if kc_uid:
+                r = kc._call(client, "GET", f"/users/{kc_uid}")
+                if r.status_code == 200:
+                    kc_user = r.json()
+                    actions: list[str] = kc_user.get("requiredActions") or []
+                    if body.enabled and "CONFIGURE_TOTP" not in actions:
+                        actions.append("CONFIGURE_TOTP")
+                    elif not body.enabled and "CONFIGURE_TOTP" in actions:
+                        actions.remove("CONFIGURE_TOTP")
+                    kc._call(client, "PUT", f"/users/{kc_uid}", json={"requiredActions": actions})
     audit.record(db, "user.mfa_toggle", actor=p.label, actor_id=p.user.id, ip=p.ip, meta={"user_id": uid, "email": u.email, "enabled": body.enabled})
     db.commit()
     return {"id": u.id, "mfa_enabled": u.mfa_enabled}
