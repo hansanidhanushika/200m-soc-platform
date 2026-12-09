@@ -430,3 +430,66 @@ html[data-theme] .main-shell .cat-actions { display: flex; flex-wrap: wrap; alig
 /* Admin tab scrolling for many tabs */
 html[data-theme] .main-shell .tabs { scrollbar-width: none; -ms-overflow-style: none; }
 html[data-theme] .main-shell .tabs::-webkit-scrollbar { display: none; }
+
+/* ---------------------------------------------------------------- DDoS Monitoring */
+@keyframes ddos-pulse { 0%, 100% { opacity: .6; transform: scale(1); } 50% { opacity: 1; transform: scale(1.5); } }
+@keyframes ddos-banner-glow { 0%, 100% { box-shadow: 0 0 8px 2px rgba(239,68,68,.15); } 50% { box-shadow: 0 0 20px 6px rgba(239,68,68,.3); } }
+
+html[data-theme] .ddos-active-banner {
+  position: relative; display: flex; align-items: center; gap: 12px;
+  padding: 14px 18px; border-radius: var(--radius); margin-bottom: 16px;
+  background: linear-gradient(135deg, rgba(239,68,68,.08) 0%, rgba(239,68,68,.04) 100%);
+  border: 1px solid rgba(239,68,68,.25); color: var(--bad);
+  animation: ddos-banner-glow 3s ease-in-out infinite;
+}
+html[data-theme] .ddos-active-banner strong { font-size: 14px; }
+html[data-theme] .ddos-active-details { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+html[data-theme] .ddos-attack-chip {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 500;
+  background: rgba(239,68,68,.1); border: 1px solid rgba(239,68,68,.2); color: var(--bad);
+}
+html[data-theme] .ddos-attack-chip small { color: var(--muted); margin-left: 4px; }
+html[data-theme] .ddos-active-pulse {
+  position: absolute; top: 14px; left: 14px; width: 8px; height: 8px;
+  border-radius: 50%; background: var(--bad);
+  animation: ddos-pulse 2s ease-in-out infinite;
+}
+html[data-theme] .ddos-live-dot {
+  display: inline-block; width: 8px; height: 8px; border-radius: 50%;
+  background: var(--bad); animation: ddos-pulse 2s ease-in-out infinite; flex-shrink: 0;
+}
+html[data-theme] .ddos-row-active { background: rgba(239,68,68,.04) !important; }
+html[data-theme] .ddos-row-active:hover { background: rgba(239,68,68,.08) !important; }
+html[data-theme] .ddos-detail-row td { padding: 0 !important; border: none; }
+html[data-theme] .ddos-detail-grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px;
+  padding: 12px 16px; background: var(--surface-2); border-radius: var(--radius-sm); margin: 4px 0 8px;
+}
+html[data-theme] .ddos-detail-grid > div { display: flex; flex-direction: column; gap: 2px; }
+html[data-theme] .ddos-detail-grid small { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; font-weight: 600; }
+
+/* DDoS notification section */
+html[data-theme] .ddos-notify-section { padding: 4px 0; }
+html[data-theme] .ddos-notify-header {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  margin-bottom: 16px;
+}
+html[data-theme] .ddos-dest-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 10px; margin-bottom: 12px; }
+html[data-theme] .ddos-dest-card {
+  display: flex; align-items: center; gap: 12px;
+  padding: 12px 16px; border-radius: var(--radius); background: var(--surface-2);
+  border: 1px solid var(--border); transition: border-color .15s, box-shadow .15s;
+}
+html[data-theme] .ddos-dest-card:hover { border-color: var(--accent); box-shadow: 0 2px 8px rgba(0,0,0,.06); }
+html[data-theme] .ddos-notify-empty {
+  display: flex; flex-direction: column; align-items: center; gap: 8px;
+  padding: 40px 20px; text-align: center; color: var(--text);
+  border: 2px dashed var(--border); border-radius: var(--radius); margin-top: 12px;
+}
+html[data-theme] .ddos-notify-empty p { margin: 0; }
+
+/* KPI danger state */
+html[data-theme] .kpi.kpi-danger { border-color: var(--bad) !important; background: rgba(239,68,68,.04); }
+html[data-theme] .kpi.kpi-danger strong { color: var(--bad); }
+html[data-theme] .kpi.kpi-active { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 6%, var(--surface)); }

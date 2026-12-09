@@ -10,11 +10,11 @@ from sqlalchemy.orm import Session
 
 from ..config import get_settings
 from ..connectors.base import ConnectorError
-from ..models import Alert, Case, NotificationDelivery, NotificationDestination, NotificationRule, Server, Tool, utcnow
+from ..models import Alert, Case, DdosEvent, DdosProvider, NotificationDelivery, NotificationDestination, NotificationRule, Server, Tool, utcnow
 from ..policy import sev_rank
 from . import events, tools_svc
 
-SUPPORTED_EVENTS = {"alert.created", "server.down", "case.created", "sla.breached", "approval.pending", "uptime.down", "uptime.recovered"}
+SUPPORTED_EVENTS = {"alert.created", "server.down", "case.created", "sla.breached", "approval.pending", "uptime.down", "uptime.recovered", "ddos.attack_started", "ddos.attack_stopped", "ddos.mitigation_active"}
 
 
 def _in_quiet_hours(rule: NotificationRule) -> bool:
@@ -54,6 +54,27 @@ def _describe(db: Session, ev: dict[str, Any]) -> tuple[str, str, str, str | Non
         return (f"[DOWN] {ev.get('name', 'Site')} is down", f"URL: {ev.get('url', '-')}\nError: {ev.get('error', '-')}\n{base}/app/uptime", "critical", ev.get("client_id"), "infrastructure", None)
     if t == "uptime.recovered":
         return (f"[RECOVERED] {ev.get('name', 'Site')} is back up", f"URL: {ev.get('url', '-')}\n{base}/app/uptime", "info", ev.get("client_id"), "infrastructure", None)
+    if t == "ddos.attack_started":
+        de = db.get(DdosEvent, ev["id"])
+        if de is None:
+            raise LookupError("ddos event gone")
+        prov = db.get(DdosProvider, de.provider_id)
+        prov_name = prov.name if prov else "Unknown"
+        peak = f"Peak: {de.peak_bps / 1e6:.1f} Mbps" if de.peak_bps else ""
+        return (f"[{de.severity.upper()}] DDoS Attack Detected — {de.attack_type or 'Unknown type'}", f"Target: {de.target or '-'}\nProvider: {prov_name}\n{peak}\n{base}/app/ddos", de.severity, prov.client_id if prov else None, "ddos", None)
+    if t == "ddos.attack_stopped":
+        de = db.get(DdosEvent, ev["id"])
+        if de is None:
+            raise LookupError("ddos event gone")
+        prov = db.get(DdosProvider, de.provider_id)
+        dur = f"{de.duration_seconds // 60}m {de.duration_seconds % 60}s" if de.duration_seconds else "unknown"
+        return (f"[RESOLVED] DDoS Attack Ended — {de.attack_type or 'Unknown type'}", f"Target: {de.target or '-'}\nDuration: {dur}\nMitigated: {'Yes' if de.mitigated else 'No'}\n{base}/app/ddos", "info", prov.client_id if prov else None, "ddos", None)
+    if t == "ddos.mitigation_active":
+        de = db.get(DdosEvent, ev["id"])
+        if de is None:
+            raise LookupError("ddos event gone")
+        prov = db.get(DdosProvider, de.provider_id)
+        return (f"[MITIGATION] DDoS mitigation active — {de.attack_type or 'Unknown type'}", f"Target: {de.target or '-'}\nProvider: {prov.name if prov else '-'}\n{base}/app/ddos", "medium", prov.client_id if prov else None, "ddos", None)
     raise LookupError(t)
 
 
