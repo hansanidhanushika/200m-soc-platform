@@ -42,6 +42,7 @@ it('omits built-in workflow alternatives from Add integrations and retains exist
   for (const name of ['TheHive', 'Shuffle', 'Keycloak']) {
     expect(catalog.queryByRole('button', { name })).toBeNull();
   }
+  fireEvent.click(catalog.getByRole('button', { name: 'Find a tool' }));
   fireEvent.change(catalog.getByRole('searchbox', { name: 'Find a tool' }), { target: { value: 'TheHive' } });
   expect(catalog.getByText('Use Cases to manage investigations.')).toBeTruthy();
   expect(catalog.queryByRole('button', { name: /as a custom tool/ })).toBeNull();
