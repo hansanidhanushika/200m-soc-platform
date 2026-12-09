@@ -42,6 +42,14 @@ function MfaToggle() {
   const on = mfa.data.enabled;
   return (
     <div className={`mfa-card${on ? ' mfa-card-on' : ''}`} style={{ cursor: 'pointer' }} onClick={() => !toggle.isPending && toggle.mutate(!on)} role="button" tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && !toggle.isPending && toggle.mutate(!on)}>
+      <div style={{ flex: 1 }}>
+        <div className="mfa-card-label">Platform-wide MFA {on && <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--ok)', marginLeft: 6 }}>ACTIVE</span>}</div>
+        <p className="mfa-card-desc">
+          {on
+            ? 'All users must re-verify with MFA for sensitive actions. Individual toggles below are overridden.'
+            : 'Platform-wide MFA is off. Use the per-user toggles in the table below to enable MFA for individual users.'}
+        </p>
+      </div>
       <button
         type="button"
         role="switch"
@@ -51,14 +59,6 @@ function MfaToggle() {
         onClick={(e) => { e.stopPropagation(); toggle.mutate(!on); }}
         disabled={toggle.isPending}
       />
-      <div style={{ flex: 1 }}>
-        <div className="mfa-card-label">Platform-wide MFA {on && <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--ok)', marginLeft: 6 }}>ACTIVE</span>}</div>
-        <p className="mfa-card-desc">
-          {on
-            ? 'All users must re-verify with MFA for sensitive actions. Individual toggles below are overridden.'
-            : 'Platform-wide MFA is off. Use the per-user toggles in the table below to enable MFA for individual users.'}
-        </p>
-      </div>
     </div>
   );
 }
