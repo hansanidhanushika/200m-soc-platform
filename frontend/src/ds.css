@@ -28,7 +28,7 @@
   --sev-low: #0e7490;      --sev-low-bg: #e1f3f7;
   --sev-info: #475569;     --sev-info-bg: #eef2f6;
   --ok: #15803d; --ok-bg: #e3f5e9; --warn: #a16207; --warn-bg: #fdf3d8; --bad: #b91c1c; --bad-bg: #fde8e8;
-  --radius: 8px; --radius-sm: 6px;
+  --radius: 10px; --radius-sm: 10px;
   --row-h: 36px; --sidebar-w: 240px; --header-h: 56px;
   --ease: cubic-bezier(.2, .7, .2, 1);
   /* Older names still used by inline styles in pages; they were never defined, so they resolved to nothing. */
@@ -168,7 +168,7 @@ html[data-theme] :is(.main-shell, .drawer, .modal) .btn.danger { background: tra
 html[data-theme] :is(.main-shell, .drawer, .modal) .btn.danger:hover { background: var(--bad-bg); }
 
 /* Details drawer: readable width, clear header, two-column facts, sections as quiet cards. */
-html[data-theme] .drawer { width: min(600px, 100vw); padding: 18px 22px 28px; background: var(--surface); border-left: 1px solid var(--border); box-shadow: -12px 0 32px rgb(0 0 0 / 28%); }
+html[data-theme] .drawer { width: min(720px, 100vw); padding: 18px 22px 28px; background: var(--surface); border-left: 1px solid var(--border); box-shadow: -12px 0 32px rgb(0 0 0 / 28%); }
 html[data-theme] .drawer.drawer-wide { width: min(860px, 96vw); }
 html[data-theme] .drawer > .eyebrow { margin-bottom: 6px; font-size: 11px; letter-spacing: .08em; color: var(--muted); }
 html[data-theme] .drawer > h2 { display: flex; align-items: center; gap: 10px; margin: 0 36px 14px 0; font-size: 18px; font-weight: 600; line-height: 1.35; }
