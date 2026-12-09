@@ -545,6 +545,7 @@ def toggle_user_mfa(uid: str, body: MfaToggleIn, p: Principal = Depends(require(
         raise HTTPException(404, "user not found")
     u.mfa_enabled = body.enabled
     audit.record(db, "user.mfa_toggle", actor=p.label, actor_id=p.user.id, ip=p.ip, meta={"user_id": uid, "email": u.email, "enabled": body.enabled})
+    db.commit()
     return {"id": u.id, "mfa_enabled": u.mfa_enabled}
 
 
