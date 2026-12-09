@@ -109,7 +109,6 @@ function KpiRow({ summary, tab, setTab }: { summary: Summary; tab: string; setTa
 
 // ------------------------------------------------------------------ provider card
 function ProviderCard({ provider, onClick }: { provider: Provider; onClick: () => void }) {
-  const meta = STATUS_META[provider.status] ?? STATUS_META.draft;
   const isConnected = provider.status === 'connected';
   return (
     <button className="uptime-card" data-status={isConnected ? 'up' : provider.status === 'error' ? 'down' : undefined} onClick={onClick} type="button">
