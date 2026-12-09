@@ -278,9 +278,15 @@ INVESTIGATION_TEMPLATES = [
 def _seed_ddos_traffic(db: Session) -> None:
     providers = db.execute(select(DdosProvider)).scalars().all()
     for prov in providers:
-        has = db.execute(select(DdosTrafficSample.id).where(DdosTrafficSample.provider_id == prov.id).limit(1)).first()
-        if has:
+        latest = db.execute(
+            select(DdosTrafficSample.sampled_at)
+            .where(DdosTrafficSample.provider_id == prov.id)
+            .order_by(DdosTrafficSample.sampled_at.desc())
+            .limit(1)
+        ).scalar_one_or_none()
+        if latest and (utcnow() - latest).total_seconds() < 6 * 3600:
             continue
+        db.execute(DdosTrafficSample.__table__.delete().where(DdosTrafficSample.provider_id == prov.id))
         rnd = random.Random(42)
         now = utcnow()
         base_bps = 500_000_000
