@@ -43,7 +43,7 @@ def list_users(p: Principal = Depends(require("admin.users")), db: Session = Dep
 
 @router.get("/users/assignable")
 def assignable(p: Principal = Depends(require("alerts.triage")), db: Session = Depends(get_db)) -> list[dict[str, Any]]:
-    return [{"id": u.id, "name": u.name or u.email} for u in db.execute(select(User).where(User.active.is_(True), User.role.in_(["l1", "l2", "admin"]))).scalars()]
+    return [{"id": u.id, "name": u.name or u.email} for u in db.execute(select(User).where(User.active.is_(True), User.role.in_(["l1", "l2", "admin", "superadmin"]))).scalars()]
 
 
 class UserIn(BaseModel):

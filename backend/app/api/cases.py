@@ -20,7 +20,10 @@ router = APIRouter(prefix="/api/cases", tags=["cases"])
 
 
 def case_out(c: Case, detail: bool = False) -> dict[str, Any]:
-    d = {"id": c.id, "number": c.number, "title": c.title, "severity": c.severity, "status": c.status, "owner_id": c.owner_id, "client_id": c.client_id, "template": c.template,
+    owner_name = None
+    if c.owner_id and c.owner:
+        owner_name = c.owner.name or c.owner.email
+    d = {"id": c.id, "number": c.number, "title": c.title, "severity": c.severity, "status": c.status, "owner_id": c.owner_id, "owner_name": owner_name, "client_id": c.client_id, "template": c.template,
          "tlp": c.tlp, "created_at": iso(c.created_at), "updated_at": iso(c.updated_at), "resolve_due": iso(c.resolve_due), "sync_status": c.sync_status, "version": c.version}
     if detail:
         d.update({"description": c.description, "pap": c.pap, "resolution": c.resolution, "lessons": c.lessons, "external_id": c.external_id, "sync_error": c.sync_error,

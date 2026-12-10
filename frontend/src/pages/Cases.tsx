@@ -1,7 +1,7 @@
 import { LiveTimer, Skeleton, TaskProgress } from '../components/Interactive';
 import { SavedViews } from '../components/SavedViews';
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, CheckCircle2, Clock, FileText, Link2, Package, Play, Shield, Trash2 } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Clock, FileText, Link2, Package, Play, Shield, Trash2, UserCheck } from 'lucide-react';
 import { Fragment, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Chips } from '../components/manage';
@@ -48,9 +48,9 @@ export default function Cases() {
       {q.isLoading ? <Skeleton lines={6} /> : q.error ? <ErrorBox error={q.error} onRetry={() => void q.refetch()} retrying={q.isFetching} /> : q.data!.items.length === 0 ? <Empty onAction={() => { setSp(new URLSearchParams()); setPage(1); }}>{!hasClientAccess ? 'No clients are assigned to your account.' : f.q || f.status || f.severity || f.mine
         ? 'No cases match these filters.' : 'No cases are visible in your client scope.'}</Empty> : (
         <>
-          <div className="table-wrap"><table><thead><tr><th>#</th><th>Title</th><th>Severity</th><th>Status</th><th>Resolve SLA</th><th>Sync</th><th>Created</th></tr></thead>
+          <div className="table-wrap"><table><thead><tr><th>#</th><th>Title</th><th>Severity</th><th>Status</th><th>Owner</th><th>Resolve SLA</th><th>Sync</th><th>Created</th></tr></thead>
             <tbody>{q.data!.items.map((c) => <tr key={c.id} tabIndex={0} style={{ cursor: 'pointer' }} onClick={() => openCase(c.id)} onKeyDown={(e) => { if (e.target === e.currentTarget && e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); openCase(c.id); } }}>
-              <td className="mono">{c.number}</td><td className="wrap">{c.title}</td><td><Sev v={c.severity} /></td><td><Status v={c.status} /></td><td><LiveTimer deadline={c.resolve_due} done={c.status === 'closed' || c.status === 'resolved'} /></td><td>{c.sync_status}</td><td>{ago(c.created_at)}</td></tr>)}</tbody></table></div>
+              <td className="mono">{c.number}</td><td className="wrap">{c.title}</td><td><Sev v={c.severity} /></td><td><Status v={c.status} /></td><td>{c.owner_name || (c.owner_id === me?.id ? 'You' : c.owner_id ? '—' : 'Unassigned')}</td><td><LiveTimer deadline={c.resolve_due} done={c.status === 'closed' || c.status === 'resolved'} /></td><td>{c.sync_status}</td><td>{ago(c.created_at)}</td></tr>)}</tbody></table></div>
           <Pager page={page} limit={50} total={q.data!.total} set={setPage} />
         </>
       )}
@@ -94,7 +94,7 @@ const EVIDENCE_TYPES = ['file', 'screenshot', 'pcap', 'log', 'artifact', 'note']
 
 function CaseDrawer({ id, onClose }: { id: string; onClose: () => void }) {
   const q = useQuery({ queryKey: ['case', id], queryFn: () => get<any>(`/api/cases/${id}`) });
-  const { can } = useAuth();
+  const { can, me } = useAuth();
   const [note, setNote] = useState('');
   const [task, setTask] = useState('');
   const [obs, setObs] = useState({ type: 'ip', value: '' });
@@ -103,7 +103,10 @@ function CaseDrawer({ id, onClose }: { id: string; onClose: () => void }) {
   const [addEvidence, setAddEvidence] = useState(false);
   const [custodyView, setCustodyView] = useState<any>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [assigning, setAssigning] = useState(false);
   const keys = ['case', 'cases'];
+  const analysts = useQuery({ queryKey: ['assignable-users'], queryFn: () => get<{ id: string; name: string }[]>('/api/users/assignable'), enabled: assigning });
+  const assignOwner = useAct((ownerId: string) => patch(`/api/cases/${id}`, { version: q.data.version, owner_id: ownerId }), keys, 'Owner updated', () => setAssigning(false));
   const addNote = useAct(() => post(`/api/cases/${id}/notes`, { text: note }), keys, 'Note added', () => setNote(''));
   const addTask = useAct(() => post(`/api/cases/${id}/tasks`, { title: task }), keys, undefined, () => setTask(''));
   const setTaskStatus = useAct((a: { tid: string; status: string }) => patch(`/api/cases/${id}/tasks/${a.tid}`, { status: a.status }), keys);
@@ -119,6 +122,12 @@ function CaseDrawer({ id, onClose }: { id: string; onClose: () => void }) {
   return (
     <Drawer title={<>#{c.number} {c.title}</>} onClose={onClose}>
       <div className="row" style={{ marginBottom: 10 }}><Sev v={c.severity} /><Status v={c.status} /><span>TLP:{c.tlp}</span><span className="spacer" /><LiveTimer deadline={c.resolve_due} done={c.status === 'closed' || c.status === 'resolved'} /></div>
+      <div className="row" style={{ marginBottom: 10, gap: 8, alignItems: 'center' }}>
+        <span className="muted" style={{ fontSize: 13 }}>Owner:</span>
+        <strong style={{ fontSize: 13 }}>{c.owner_name || (c.owner_id === me?.id ? 'You' : c.owner_id ? 'Unknown' : 'Unassigned')}</strong>
+        {write && c.owner_id !== me?.id && <button className="btn small" disabled={assignOwner.isPending} onClick={() => assignOwner.mutate(me!.id)}><UserCheck size={13} style={{ verticalAlign: -2 }} /> Claim</button>}
+        {write && <button className="btn small" onClick={() => setAssigning(true)}>Assign</button>}
+      </div>
       {c.description && <p style={{ whiteSpace: 'pre-wrap' }}>{c.description}</p>}
       {c.sync_status === 'failed' && <div className="error">Ticket sync failed: {c.sync_error}</div>}
       <div className="row" style={{ margin: '10px 0', flexWrap: 'wrap', gap: 6 }}>
@@ -255,6 +264,21 @@ function CaseDrawer({ id, onClose }: { id: string; onClose: () => void }) {
             <button className="btn danger" disabled={removeCase.isPending} onClick={() => removeCase.mutate(undefined)}>Delete case</button>
             <button className="btn" onClick={() => setConfirmDelete(false)}>Cancel</button>
           </div>
+        </Modal>
+      )}
+      {assigning && (
+        <Modal title="Assign case" onClose={() => setAssigning(false)}>
+          <p>Assign <strong>#{c.number}</strong> to an analyst:</p>
+          {analysts.isLoading ? <Loading /> : analysts.error ? <ErrorBox error={analysts.error} /> : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              {analysts.data?.map((u) => (
+                <button key={u.id} className="btn" style={{ justifyContent: 'flex-start' }} disabled={assignOwner.isPending} onClick={() => assignOwner.mutate(u.id)}>
+                  {u.id === me?.id ? `${u.name} (you)` : u.name}
+                </button>
+              ))}
+            </div>
+          )}
+          {assignOwner.error && <ErrorBox error={assignOwner.error} />}
         </Modal>
       )}
     </Drawer>
