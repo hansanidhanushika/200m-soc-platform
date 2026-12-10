@@ -29,7 +29,8 @@ it('filters techniques and opens the selected alert', async () => {
   expect(within(results).getAllByRole('button', { name: /T1059/ })).toHaveLength(1);
   fireEvent.click(screen.getByRole('button', { name: /Initial Access/ }));
   fireEvent.change(screen.getByLabelText('Time range'), { target: { value: '7' } });
-  await screen.findByRole('searchbox');
+  const searchBtn = await screen.findByRole('button', { name: 'Search techniques' });
+  fireEvent.click(searchBtn);
   fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'T1059' } });
   fireEvent.change(screen.getByLabelText('Highest severity'), { target: { value: 'critical' } });
   expect(screen.getByText('No techniques match these filters.')).toBeTruthy();
