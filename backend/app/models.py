@@ -333,6 +333,7 @@ class Case(Base):
     severity: Mapped[str] = mapped_column(String(10), default="medium")
     status: Mapped[str] = mapped_column(String(20), default="open", index=True)  # open|in_progress|resolved|closed
     owner_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    owner: Mapped[User | None] = relationship(foreign_keys=[owner_id], lazy="joined")
     template: Mapped[str] = mapped_column(String(80), default="")
     tlp: Mapped[str] = mapped_column(String(10), default="AMBER")
     pap: Mapped[str] = mapped_column(String(10), default="AMBER")

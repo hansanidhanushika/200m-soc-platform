@@ -253,6 +253,20 @@ def update_summary(cid: str, body: SummaryIn, p: Principal = Depends(require("ca
     return {"investigation_summary": case.investigation_summary}
 
 
+class AssignIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    owner_id: str
+
+
+@router.patch("/{cid}/assign")
+def assign_investigation(cid: str, body: AssignIn, p: Principal = Depends(require("cases.write")), db: Session = Depends(get_db)) -> dict[str, Any]:
+    case = scoped_get(db, Case, cid, p)
+    case.owner_id = body.owner_id
+    case.version += 1
+    audit.record(db, "investigation.assign", actor=p.label, actor_id=p.user.id, resource_type="case", resource_id=case.id, client_id=case.client_id, ip=p.ip, meta={"owner_id": body.owner_id})
+    return investigation_out(case)
+
+
 @router.post("/{cid}/ai-recommend")
 def ai_recommend(cid: str, p: Principal = Depends(require("copilot.read")), db: Session = Depends(get_db)) -> dict[str, Any]:
     if not limiter.allow(f"investigation-ai:{p.user.id}", 10):

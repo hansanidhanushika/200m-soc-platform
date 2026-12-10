@@ -1,8 +1,8 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, ArrowRight, Bot, Check, CheckCircle2, ChevronRight, Circle, Eye, Flame, Loader2, Plus, Sparkles, Target, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Bot, Check, CheckCircle2, ChevronRight, Circle, Eye, Flame, Loader2, Plus, Sparkles, Target, UserCheck, X } from 'lucide-react';
 import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { ErrorBox, Loading, Sev, Status } from '../components/ui';
+import { ErrorBox, Loading, Modal, Sev, Status } from '../components/ui';
 import { get, patch, post } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { ago } from '../lib/format';
@@ -45,7 +45,7 @@ function MarkdownContent({ content }: { content: string }) {
 export default function InvestigationWorkspace() {
   const { id } = useParams<{ id: string }>();
   const nav = useNavigate();
-  const { can } = useAuth();
+  const { can, me } = useAuth();
   const qc = useQueryClient();
   const [selectedPhase, setSelectedPhase] = useState<string | null>(null);
   const [addingItem, setAddingItem] = useState(false);
@@ -54,8 +54,10 @@ export default function InvestigationWorkspace() {
   const [aiRecs, setAiRecs] = useState<string | null>(null);
   const [editSummary, setEditSummary] = useState(false);
   const [summaryDraft, setSummaryDraft] = useState('');
+  const [assigning, setAssigning] = useState(false);
 
   const [acting, setActing] = useState(false);
+  const analysts = useQuery({ queryKey: ['assignable-users'], queryFn: () => get<{ id: string; name: string }[]>('/api/users/assignable'), enabled: assigning });
 
   const q = useQuery({
     queryKey: ['investigation', id],
@@ -306,11 +308,31 @@ export default function InvestigationWorkspace() {
               <span className="muted">Phase</span><span>{PHASE_LABELS[inv.investigation_phase] || inv.investigation_phase}</span>
               <span className="muted">Started</span><span>{inv.investigation_started_at ? ago(inv.investigation_started_at) : '—'}</span>
               <span className="muted">Template</span><span>{inv.investigation_template_id ? 'Applied' : 'None'}</span>
-              <span className="muted">Owner</span><span>{inv.owner_id || '—'}</span>
+              <span className="muted">Owner</span><span>{inv.owner_name || (inv.owner_id === me?.id ? 'You' : inv.owner_id ? 'Unknown' : 'Unassigned')}</span>
             </div>
+            {can('cases.write') && (
+              <div className="row" style={{ marginTop: 8, gap: 6 }}>
+                {inv.owner_id !== me?.id && <button className="btn small" disabled={acting} onClick={() => doAct(() => patch(`/api/investigations/${id}/assign`, { owner_id: me!.id }))}><UserCheck size={13} style={{ verticalAlign: -2 }} /> Claim</button>}
+                <button className="btn small" onClick={() => setAssigning(true)}>Assign</button>
+              </div>
+            )}
           </section>
         </aside>
       </div>
+      {assigning && (
+        <Modal title="Assign investigation" onClose={() => setAssigning(false)}>
+          <p>Assign <strong>#{inv.number}</strong> to an analyst:</p>
+          {analysts.isLoading ? <Loading /> : analysts.error ? <ErrorBox error={analysts.error} /> : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              {analysts.data?.map((u) => (
+                <button key={u.id} className="btn" style={{ justifyContent: 'flex-start' }} disabled={acting} onClick={() => { doAct(() => patch(`/api/investigations/${id}/assign`, { owner_id: u.id })); setAssigning(false); }}>
+                  {u.id === me?.id ? `${u.name} (you)` : u.name}
+                </button>
+              ))}
+            </div>
+          )}
+        </Modal>
+      )}
     </div>
   );
 }
