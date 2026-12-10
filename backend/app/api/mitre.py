@@ -77,7 +77,10 @@ def attack_matrix(
         ids = mitre_json if isinstance(mitre_json, list) else json.loads(mitre_json or "[]")
         if not ids:
             continue
-        for tid in set(ids):
+        for item in ids:
+            tid = item["id"] if isinstance(item, dict) else item
+            if not isinstance(tid, str):
+                continue
             counts[tid] = counts.get(tid, 0) + 1
             if sev_rank.get(sev, 0) > sev_rank.get(severities.get(tid, ""), -1):
                 severities[tid] = sev
