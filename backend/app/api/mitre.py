@@ -78,7 +78,7 @@ def attack_matrix(
         if not ids:
             continue
         for item in ids:
-            tid = item["id"] if isinstance(item, dict) else item
+            tid = (item.get("id") or item.get("technique_id") or next(iter(item.values()), None)) if isinstance(item, dict) else item
             if not isinstance(tid, str):
                 continue
             counts[tid] = counts.get(tid, 0) + 1
