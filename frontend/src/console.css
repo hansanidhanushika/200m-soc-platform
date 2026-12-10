@@ -224,7 +224,7 @@ body { background: var(--bg); }
 
 /* Keep legacy component styles consistent with the square workspace surfaces. */
 :is(.main-shell, .sidebar, .modal, .drawer, .palette, .toast-wrap),
-:is(.main-shell, .sidebar, .modal, .drawer, .palette, .toast-wrap) :is(button, input, select, textarea, .button, .btn, .panel, .card, .metric, .stat, .sum, .kpi, .tabs, .filters, .badge, .chip, .avatar, .table-wrap, .search-box, .workspace, .soc-telemetry, .nav-count, .chat-bubble, .chat-panel, .notification-panel, .soc-tool-grid a) {
+:is(.main-shell, .sidebar, .modal, .drawer, .palette, .toast-wrap) :is(button, input, select, textarea, .button, .btn, .panel, .card, .metric, .stat, .sum, .kpi, .tabs, .filters, .badge, .chip, .avatar, .table-wrap, .search-box, .workspace, .soc-telemetry, .nav-count, .chat-bubble, .chat-panel, .notification-panel, .soc-tool-grid a):not(.toggle-switch):not(.toggle-switch-sm) {
   border-radius: 0 !important;
 }
 .main-shell > header .workspace-search-symbol { clip-path: none; }
