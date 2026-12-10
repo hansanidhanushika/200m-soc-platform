@@ -360,7 +360,7 @@ html[data-theme] .mfa-card-desc { margin: 3px 0 0; font-size: 13px; color: var(-
   50% { box-shadow: 0 0 16px 4px rgba(72,209,176,.4), inset 0 1px 3px rgba(0,0,0,.1); }
 }
 html[data-theme] .toggle-switch {
-  position: relative; width: 56px; height: 30px; border-radius: 999px; border: none; padding: 0;
+  position: relative; width: 56px; height: 30px; border-radius: 50% !important; border: none; padding: 0;
   cursor: pointer; flex-shrink: 0; outline: none; -webkit-appearance: none; appearance: none;
   background: linear-gradient(90deg, #48d1a0 0%, #56c4be 30%, #5eb8d4 60%, #6aace8 100%);
   box-shadow: inset 0 2px 4px rgba(0,0,0,.08);
@@ -392,7 +392,7 @@ html[data-theme] .toggle-switch:active:not(:disabled)::after { width: 26px; bord
 html[data-theme] .toggle-switch:disabled { opacity: .4; cursor: not-allowed; filter: grayscale(.4); }
 
 html[data-theme] .toggle-switch::after {
-  content: ''; position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 999px;
+  content: ''; position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 50% !important;
   background: #fff;
   box-shadow: 0 2px 6px rgba(0,0,0,.2), 0 1px 2px rgba(0,0,0,.1);
   transition: transform .4s cubic-bezier(.4,0,.2,1), width .2s cubic-bezier(.4,0,.2,1), border-radius .2s cubic-bezier(.4,0,.2,1);
@@ -405,7 +405,7 @@ html[data-theme] .toggle-switch[aria-checked=true]::after {
 html[data-theme] .toggle-switch[aria-checked=true]:active:not(:disabled)::after { transform: translateX(20px); }
 
 /* small variant — table rows */
-html[data-theme] .toggle-switch-sm { width: 44px; height: 24px; border-radius: 999px; }
+html[data-theme] .toggle-switch-sm { width: 44px; height: 24px; border-radius: 50% !important; }
 html[data-theme] .toggle-switch-sm::after { top: 3px; left: 3px; width: 18px; height: 18px; }
 html[data-theme] .toggle-switch-sm[aria-checked=true]::after { transform: translateX(20px); }
 html[data-theme] .toggle-switch-sm:active:not(:disabled)::after { width: 22px; border-radius: 11px; }
