@@ -666,7 +666,7 @@ function Audit() {
       {q.isLoading ? <Loading /> : q.error ? <ErrorBox error={q.error} /> : q.data!.items.length === 0 ? <Empty>No audit entries.</Empty> : (
         <>
           <div className="table-wrap"><table><thead><tr><th>Time</th><th>Actor</th><th>Action</th><th>Resource</th><th>Outcome</th><th>IP</th></tr></thead>
-            <tbody>{q.data!.items.map((e) => <tr key={e.id}><td>{when(e.ts)}</td><td>{e.actor}</td><td title={e.action}>{actionLabel(e.action)}</td><td className="mono wrap">{e.resource_type ? `${e.resource_type}:${String(e.resource_id ?? '').slice(0, 8)}` : '—'}</td><td>{e.outcome}</td><td className="mono">{e.ip}</td></tr>)}</tbody></table></div>
+            <tbody>{q.data!.items.map((e) => <tr key={e.id}><td>{when(e.ts)}</td><td title={e.actor}>{e.actor_name || e.actor}</td><td title={e.action}>{e.description || actionLabel(e.action)}</td><td className="mono wrap">{e.resource_type ? `${e.resource_type}:${String(e.resource_id ?? '').slice(0, 8)}` : '—'}</td><td>{e.outcome}</td><td className="mono">{e.ip}</td></tr>)}</tbody></table></div>
           <Pager page={page} limit={100} total={q.data!.total} set={setPage} />
         </>
       )}
