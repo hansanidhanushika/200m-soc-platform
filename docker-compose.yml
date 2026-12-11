@@ -16,9 +16,9 @@ services:
     networks: [internal]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U soc -d soc"]
-      interval: 10s
-      timeout: 5s
-      retries: 10
+      interval: 3s
+      timeout: 3s
+      retries: 5
 
   keycloak-db:
     image: postgres:16-alpine
@@ -32,9 +32,9 @@ services:
     networks: [internal]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U keycloak -d keycloak"]
-      interval: 10s
-      timeout: 5s
-      retries: 10
+      interval: 3s
+      timeout: 3s
+      retries: 5
 
   redis:
     image: redis:7-alpine
@@ -46,9 +46,9 @@ services:
       REDIS_PASSWORD: ${REDIS_PASSWORD}
     healthcheck:
       test: ["CMD-SHELL", "redis-cli -a $$REDIS_PASSWORD ping | grep PONG"]
-      interval: 10s
-      timeout: 5s
-      retries: 10
+      interval: 3s
+      timeout: 3s
+      retries: 5
 
   keycloak:
     image: quay.io/keycloak/keycloak:26.8.2
@@ -137,9 +137,9 @@ services:
     networks: [internal]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${OPENBAS_DB_USER:-openbas} -d openbas"]
-      interval: 10s
-      timeout: 5s
-      retries: 10
+      interval: 3s
+      timeout: 3s
+      retries: 5
 
   openbas-minio:
     image: minio/minio:latest
@@ -153,8 +153,8 @@ services:
     networks: [internal]
     healthcheck:
       test: ["CMD", "mc", "ready", "local"]
-      interval: 10s
-      timeout: 5s
+      interval: 3s
+      timeout: 3s
       retries: 5
 
   openbas-rabbitmq:
@@ -168,8 +168,8 @@ services:
     networks: [internal]
     healthcheck:
       test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
-      interval: 10s
-      timeout: 5s
+      interval: 3s
+      timeout: 3s
       retries: 5
 
   openbas-elasticsearch:
@@ -188,8 +188,8 @@ services:
       nofile: { soft: 65536, hard: 65536 }
     healthcheck:
       test: ["CMD-SHELL", "curl -sf http://localhost:9200 || exit 1"]
-      interval: 30s
-      timeout: 10s
+      interval: 5s
+      timeout: 5s
       retries: 10
 
   openbas:
@@ -222,9 +222,9 @@ services:
     networks: [internal, edge]
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://localhost:8080/api/health?health_access_key=${OPENBAS_HEALTHCHECK_KEY:-healthcheck}"]
-      interval: 10s
+      interval: 5s
       timeout: 5s
-      retries: 20
+      retries: 10
     <<: *hardening
 
   backend:
@@ -270,7 +270,8 @@ services:
     image: ${WEB_IMAGE:-soc-web:local}
     build: ./frontend
     restart: unless-stopped
-    depends_on: [backend]
+    depends_on:
+      backend: { condition: service_started }
     ports: ["${WEB_BIND:-127.0.0.1}:${WEB_PORT:-8080}:8080"]   # your reverse proxy (Nginx/Cloudflare tunnel) connects here
     networks: [internal, edge]
     read_only: true

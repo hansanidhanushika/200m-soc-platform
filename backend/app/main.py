@@ -29,6 +29,8 @@ def create_app() -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):  # noqa: ANN202
+        import threading
+
         if s.environment != "production":
             create_all()  # production uses Alembic migrations
         from .db import session_scope
@@ -38,11 +40,15 @@ def create_app() -> FastAPI:
             overrides = _gs(db, "role_permissions")
             if overrides:
                 set_role_overrides(overrides)
-        from .seed import _seed_ddos_traffic
-        with session_scope() as db:
-            _seed_ddos_traffic(db)
-        from .services.geoip import init as geoip_init
-        geoip_init()
+
+        def _deferred_init():
+            from .seed import _seed_ddos_traffic
+            with session_scope() as db:
+                _seed_ddos_traffic(db)
+            from .services.geoip import init as geoip_init
+            geoip_init()
+
+        threading.Thread(target=_deferred_init, daemon=True).start()
         from .workers.runner import start_workers, stop_workers
 
         start_workers(app)
