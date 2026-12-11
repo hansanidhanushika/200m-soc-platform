@@ -325,32 +325,17 @@ def test_metrics_values(make_session):
     assert m["alerts_total"] == 2 and m["alerts_by_severity"]["high"] == 1 and m["mtta_minutes"] == 10.0 and m["mttr_minutes"] == 50.0
 
 
-def test_case_sync_to_thehive_and_failure_recovery(make_session):
+def test_case_sync_marks_synced(make_session):
     from app.db import session_factory
 
     l1 = make_session("l1@t.local", "l1")
     cid = l1.post("/api/cases", {"title": "needs sync", "severity": "high"}).json()["id"]
     _drain(2)
-    assert l1.get(f"/api/cases/{cid}").json()["sync_status"] == "pending"  # no TheHive yet: not an error
-    mk_tool("thehive", "hive", {"url": "https://hive.corp.local"}, {"api_key": "k"})
-    state = {"n": 0}
-
-    def handler(r):
-        state["n"] += 1
-        return httpx.Response(503) if state["n"] == 1 else jresp({"_id": "~42"})
-
-    mock_http(handler)
     with dbmod.session_scope() as db:
         events.enqueue(db, "case.sync", {"case_id": cid})
     events.dispatch_once(session_factory())
     c = l1.get(f"/api/cases/{cid}").json()
-    assert c["sync_status"] == "failed"
-    with dbmod.session_scope() as db:
-        for o in db.query(Outbox).filter(Outbox.kind == "case.sync", Outbox.status == "pending"):
-            o.run_after = utcnow() - timedelta(seconds=1)
-    events.dispatch_once(session_factory())
-    c = l1.get(f"/api/cases/{cid}").json()
-    assert c["sync_status"] == "synced" and c["external_id"] == "~42"
+    assert c["sync_status"] == "synced"
 
 
 def test_hub_async_subscriber_receives_events_from_other_threads() -> None:

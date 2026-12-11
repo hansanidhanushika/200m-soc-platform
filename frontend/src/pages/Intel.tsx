@@ -25,7 +25,7 @@ function Enrich() {
   const [view, setView] = useState<any>(null);
   return (
     <>
-      <div className="row" style={{ marginBottom: 10 }}>{sources.data?.map((s) => <span key={s.id} className={`badge ${s.enabled ? 'st-ok' : 'st-down'}`}>{s.name}: {s.enabled ? 'enabled' : 'disabled'}</span>)}{sources.data?.length === 0 && <span style={{ color: 'var(--muted)' }}>No Cortex or MISP integration configured.</span>}</div>
+      <div className="row" style={{ marginBottom: 10 }}>{sources.data?.map((s) => <span key={s.id} className={`badge ${s.enabled ? 'st-ok' : 'st-down'}`}>{s.name}: {s.enabled ? 'enabled' : 'disabled'}</span>)}{sources.data?.length === 0 && <span style={{ color: 'var(--muted)' }}>No threat intel integration configured.</span>}</div>
       {can('intel.enrich') && (
         <form className="row" onSubmit={(e) => { e.preventDefault(); if (ind.trim().length >= 3) run.mutate(undefined); }} style={{ marginBottom: 6 }}>
           <input style={{ flex: 1 }} placeholder="IP, domain, URL or file hash" aria-label="Indicator" value={ind} onChange={(e) => setInd(e.target.value)} />

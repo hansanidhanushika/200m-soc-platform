@@ -135,7 +135,7 @@ function DestModal({ onClose }: { onClose: () => void }) {
   const [v, setV] = useState({ name: '', tool_id: '', address: '' });
   const tool = tools.data?.find((t) => t.id === v.tool_id);
   const m = useAct(() => post('/api/notifications/destinations', { ...v, channel: tool.type }), ['destinations'], 'Destination added', onClose);
-  const eligible = (tools.data ?? []).filter((t) => ['slack', 'telegram', 'email', 'clickup'].includes(t.type));
+  const eligible = (tools.data ?? []).filter((t) => ['slack', 'telegram', 'email'].includes(t.type));
   return (
     <Modal title="Add destination" onClose={onClose}>
       <Field label="Name" id="dn"><input id="dn" value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} /></Field>

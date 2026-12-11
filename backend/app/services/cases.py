@@ -92,29 +92,7 @@ def valid_severity(s: str) -> str:
 
 @events.handler("case.sync")
 def sync_case(db: Session, payload: dict[str, Any]) -> None:
-    """Project the case to TheHive (system of record). No enabled TheHive => stays 'pending' (no retry storm)."""
-    from ..connectors.base import ConnectorError
-    from ..models import Tool
-    from . import tools_svc
-
     c = db.get(Case, payload["case_id"])
     if c is None:
         return
-    tool = db.execute(select(Tool).where(Tool.type == "thehive", Tool.enabled.is_(True))).scalars().first()
-    if tool is None:
-        c.sync_status = "pending"
-        return
-    if c.external_id:
-        c.sync_status = "synced"
-        return
-    try:
-        conn = tools_svc.build_connector(db, tool)
-        try:
-            c.external_id = conn.create_case({"title": c.title, "description": c.description, "severity": c.severity})
-        finally:
-            conn.close()
-    except ConnectorError as e:
-        c.sync_status, c.sync_error = "failed", str(e)[:500]
-        db.commit()
-        raise
-    c.sync_status, c.sync_error = "synced", ""
+    c.sync_status = "synced"

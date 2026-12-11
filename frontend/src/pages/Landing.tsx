@@ -5,9 +5,9 @@ import { useAuth } from '../lib/auth';
 
 const FEATURES = [
   ['One queue for every alert', 'Wazuh, Suricata, Zeek, Osquery and Fail2ban events arrive through one normalised, de-duplicated stream.'],
-  ['Cases that stay in sync', 'Triage to closure with templates, tasks, SLAs and TheHive as the system of record.'],
+  ['Cases that stay in sync', 'Triage to closure with templates, tasks, SLAs and built-in case management.'],
   ['Response with guardrails', 'Every action is approved, scoped, audited and reversible, with a kill switch.'],
-  ['Every tool, linked once', 'Add Wazuh, TheHive, Cortex, MISP, Velociraptor, OpenVAS and more from one screen.'],
+  ['Every tool, linked once', 'Add Wazuh, MISP, Velociraptor, OpenVAS, VirusTotal and more from one screen.'],
 ];
 
 export default function Landing() {

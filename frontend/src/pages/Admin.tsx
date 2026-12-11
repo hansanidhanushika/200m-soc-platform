@@ -837,7 +837,7 @@ function Health() {
         </tbody></table></div>
       )}
       <div className="row" style={{ margin: '22px 0 8px' }}><h2>Platform backups</h2><span className="spacer" /><button className="btn small" onClick={() => setAdd(true)}>Register backup job</button></div>
-      {bk.data && bk.data.length ? <div className="table-wrap"><table><thead><tr><th>Name</th><th>Component</th><th>Last result</th><th>Last success</th><th>Last restore test</th><th /></tr></thead><tbody>{bk.data.map((b) => <tr key={b.id}><td>{b.name}</td><td>{b.component}</td><td>{b.last_status ?? '—'}</td><td>{ago(b.last_success_at)}</td><td>{ago(b.last_verified_at)}</td><td><button className="btn small" onClick={() => verified.mutate(b.id)}>Mark restore verified</button></td></tr>)}</tbody></table></div> : <Empty>No backup jobs registered. Bareos reports results to this platform.</Empty>}
+      {bk.data && bk.data.length ? <div className="table-wrap"><table><thead><tr><th>Name</th><th>Component</th><th>Last result</th><th>Last success</th><th>Last restore test</th><th /></tr></thead><tbody>{bk.data.map((b) => <tr key={b.id}><td>{b.name}</td><td>{b.component}</td><td>{b.last_status ?? '—'}</td><td>{ago(b.last_success_at)}</td><td>{ago(b.last_verified_at)}</td><td><button className="btn small" onClick={() => verified.mutate(b.id)}>Mark restore verified</button></td></tr>)}</tbody></table></div> : <Empty>No backup jobs registered.</Empty>}
       {add && <AddBackup onClose={() => setAdd(false)} />}
     </>
   );

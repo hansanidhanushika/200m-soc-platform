@@ -7,7 +7,7 @@ import { useAuth } from '../lib/auth';
 import { titleCase, ago } from '../lib/format';
 import { useAct } from '../lib/mut';
 
-const CONTROLS = ['wazuh_agent', 'uptime_kuma', 'prometheus_exporter', 'velociraptor_client', 'bareos_job', 'opsi_client', 'suricata', 'zeek', 'fail2ban', 'osquery'];
+const CONTROLS = ['wazuh_agent', 'velociraptor_client', 'suricata', 'zeek', 'fail2ban', 'osquery'];
 
 export default function Servers() {
   const q = useQuery({ queryKey: ['servers'], queryFn: () => get<any[]>('/api/servers') });
@@ -68,7 +68,7 @@ function ServerDrawer({ id, onClose }: { id: string; onClose: () => void }) {
 function AddServer({ onClose }: { onClose: () => void }) {
   const clients = useQuery({ queryKey: ['clients'], queryFn: () => get<any[]>('/api/clients') });
   const [step, setStep] = useState(0);
-  const [v, setV] = useState({ name: '', host: '', role: 'monitored', environment: 'production', owner: '', criticality: 'medium', os: '', client_id: '', expected_controls: ['wazuh_agent', 'uptime_kuma', 'prometheus_exporter', 'bareos_job'] as string[] });
+  const [v, setV] = useState({ name: '', host: '', role: 'monitored', environment: 'production', owner: '', criticality: 'medium', os: '', client_id: '', expected_controls: ['wazuh_agent', 'velociraptor_client'] as string[] });
   const m = useAct(() => post('/api/servers', { ...v, client_id: v.client_id || null }), ['servers'], 'Server added', onClose);
   const toggle = (c: string) => setV({ ...v, expected_controls: v.expected_controls.includes(c) ? v.expected_controls.filter((x) => x !== c) : [...v.expected_controls, c] });
   return (

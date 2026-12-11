@@ -176,16 +176,10 @@ ACTIONS: dict[str, ActionSpec] = {a.key: a for a in [
     ActionSpec("kill_process", "Kill process on host", "velociraptor", reversible=False, risk="high"),
     ActionSpec("collect_artifact", "Collect forensic artifact", "velociraptor", risk="low", target_kind="host", params=["artifact"]),
     ActionSpec("run_scan", "Run vulnerability scan", "openvas", risk="low", params=["scan_config"]),
-    ActionSpec("deploy_patch", "Deploy patch via OPSI", "opsi", reversible=False, risk="high", params=["product"]),
-    ActionSpec("run_backup", "Run backup job", "bareos", risk="low", params=["job"]),
-    ActionSpec("run_playbook", "Run Shuffle playbook", "shuffle", risk="medium", params=["workflow"]),
     ActionSpec("restart_agent", "Restart Wazuh agent", "wazuh_manager", risk="low"),
     ActionSpec("disable_account", "Disable user account", "wazuh_manager", reversible=True, risk="critical", approvals=2, capability="response.request", target_kind="user"),
     ActionSpec("run_adversary", "Run Caldera adversary emulation", "caldera", risk="high", approvals=2, capability="simulation.write", target_kind="host", params=["adversary_id", "operation_name"]),
     ActionSpec("run_atomic", "Run Atomic Red Team test", "atomic_red_team", risk="high", approvals=2, capability="simulation.write", target_kind="host", params=["technique_id", "test_numbers"]),
-    ActionSpec("run_scenario", "Run OpenBAS scenario", "openbas", risk="high", approvals=2, capability="simulation.write", target_kind="host", params=["scenario_id"]),
-    ActionSpec("run_inject", "Run OpenBAS inject", "openbas", risk="high", approvals=2, capability="simulation.write", target_kind="host", params=["inject_id"]),
-    ActionSpec("stop_exercise", "Stop OpenBAS exercise", "openbas", risk="low", capability="simulation.write", target_kind="host", params=["exercise_id"]),
 ]}
 
 # Targets that may never be the object of an automated or requested response action.
