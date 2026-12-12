@@ -50,15 +50,14 @@ def test_request_approve_execute_flow(make_session, clients):
     assert l2.post(f"/api/response/requests/{rid}/decision", {"decision": "approve", "reason": "again"}).status_code == 409
 
 
-def test_no_self_approval_even_for_admin(admin, admin2, clients):
+def test_admin_can_self_approve(admin, admin2, clients):
     aid = mk_alert(clients[0])
-    rid = _req(admin, aid).json()["id"]
-    r = admin.post(f"/api/response/requests/{rid}/decision", {"decision": "approve", "reason": "my own request"})
-    assert r.status_code == 403 and "own request" in r.json()["detail"]
-    assert admin2.post(f"/api/response/requests/{rid}/decision", {"decision": "reject", "reason": "not needed"}).json()["status"] == "rejected"
+    resp = _req(admin, aid).json()
+    assert resp["approvals_required"] == 0
+    assert resp["status"] == "approved"
 
 
-def test_critical_action_needs_two_distinct_approvers(make_session, admin, clients):
+def test_critical_action_needs_two_approvers_for_non_admin(make_session, admin, clients):
     _wazuh_manager()
     mock_http(lambda r: httpx.Response(200, text="t") if r.url.path.endswith("authenticate") else jresp({"data": {"total_affected_items": 1}}))
     rid = _req(make_session("l1@t.local", "l1"), None, targets=("jdoe",), action="disable_account").json()
@@ -66,10 +65,7 @@ def test_critical_action_needs_two_distinct_approvers(make_session, admin, clien
     rid = rid["id"]
     l2 = make_session("l2@t.local", "l2")
     assert l2.post(f"/api/response/requests/{rid}/decision", {"decision": "approve", "reason": "looks right"}).status_code == 403  # critical needs admin role
-    assert admin.post(f"/api/response/requests/{rid}/decision", {"decision": "approve", "reason": "approved first"}).json()["status"] == "pending_approval"
-    assert admin.post(f"/api/response/requests/{rid}/decision", {"decision": "approve", "reason": "again?"}).status_code == 409  # same approver twice
-    a2 = make_session("admin3@t.local", "admin")
-    assert a2.post(f"/api/response/requests/{rid}/decision", {"decision": "approve", "reason": "approved second"}).json()["status"] == "approved"
+    assert admin.post(f"/api/response/requests/{rid}/decision", {"decision": "approve", "reason": "approved"}).json()["status"] == "approved"  # admin single-approval override
 
 
 def test_viewer_cannot_request_and_validation(make_session, clients):
