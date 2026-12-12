@@ -14,6 +14,9 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run sh scripts/setup.sh to create .env}
     volumes: [pgdata:/var/lib/postgresql/data]
     networks: [internal]
+    deploy:
+      resources:
+        limits: { memory: 1G }
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U soc -d soc"]
       interval: 3s
@@ -30,6 +33,9 @@ services:
       POSTGRES_PASSWORD: ${KC_DB_PASSWORD:?run sh scripts/setup.sh to create .env}
     volumes: [kcdata:/var/lib/postgresql/data]
     networks: [internal]
+    deploy:
+      resources:
+        limits: { memory: 512M }
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U keycloak -d keycloak"]
       interval: 3s
@@ -39,11 +45,14 @@ services:
   redis:
     image: redis:7-alpine
     restart: unless-stopped
-    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:?run sh scripts/setup.sh to create .env}", "--appendonly", "yes"]
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:?run sh scripts/setup.sh to create .env}", "--appendonly", "yes", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru"]
     volumes: [redisdata:/data]
     networks: [internal]
     environment:
       REDIS_PASSWORD: ${REDIS_PASSWORD}
+    deploy:
+      resources:
+        limits: { memory: 384M }
     healthcheck:
       test: ["CMD-SHELL", "redis-cli -a $$REDIS_PASSWORD ping | grep PONG"]
       interval: 3s
@@ -87,6 +96,9 @@ services:
     # Bind/port are overridable per host (a shared server may already use these ports or need 0.0.0.0).
     ports: ["${KC_BIND:-127.0.0.1}:${KC_PORT:-8081}:8080"]
     networks: [internal, edge]
+    deploy:
+      resources:
+        limits: { memory: 1G }
     <<: *hardening
 
   caldera:
@@ -128,6 +140,9 @@ services:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
       keycloak: { condition: service_started, required: false }   # absent when the "keycloak" profile is off
+    deploy:
+      resources:
+        limits: { memory: 2G }
     env_file: .env
     environment:
       SOC_DATABASE_URL: postgresql+psycopg://soc:${POSTGRES_PASSWORD}@postgres:5432/soc
@@ -165,6 +180,9 @@ services:
     restart: unless-stopped
     depends_on:
       backend: { condition: service_started }
+    deploy:
+      resources:
+        limits: { memory: 256M }
     ports: ["${WEB_BIND:-127.0.0.1}:${WEB_PORT:-8080}:8080"]   # your reverse proxy (Nginx/Cloudflare tunnel) connects here
     networks: [internal, edge]
     read_only: true
@@ -182,6 +200,9 @@ services:
       - "443:443/udp"   # HTTP/3
     environment:
       SOC_DOMAIN: ${SOC_DOMAIN:-soc.zeit26.com}
+    deploy:
+      resources:
+        limits: { memory: 128M }
     volumes:
       - ./deploy/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data      # TLS certificates
