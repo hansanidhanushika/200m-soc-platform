@@ -66,7 +66,7 @@ def dashboard(p: Principal = Depends(require("alerts.read")), db: Session = Depe
 
 
 # ------------------------------------------------------------------- dashboard quick links
-# Shared, team-wide shortcuts to external dashboards (Wazuh, Grafana, Uptime Kuma, TheHive, ...).
+# Shared, team-wide shortcuts to external dashboards (Wazuh, Grafana, MISP, ...).
 # These are plain outbound links opened by the viewer's own browser — nothing is fetched server-side.
 class DashboardLinkIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -203,7 +203,7 @@ def setup_status(db: Session = Depends(get_db)) -> dict[str, Any]:
         return {"completed": True}
     has_admin = db.execute(select(func.count()).select_from(User).where(User.role.in_(["admin", "superadmin"]))).scalar_one() > 0
     has = lambda t: db.execute(select(func.count()).select_from(Tool).where(Tool.type == t)).scalar_one() > 0  # noqa: E731
-    return {"completed": False, "steps": {"admin": has_admin, "servers": db.execute(select(func.count()).select_from(Server)).scalar_one() >= 2, "wazuh": has("wazuh_indexer") or has("wazuh_manager"), "thehive": has("thehive")}, "auth_mode": get_settings().auth_mode}
+    return {"completed": False, "steps": {"admin": has_admin, "servers": db.execute(select(func.count()).select_from(Server)).scalar_one() >= 2, "wazuh": has("wazuh_indexer") or has("wazuh_manager")}, "auth_mode": get_settings().auth_mode}
 
 
 class SetupIn(BaseModel):

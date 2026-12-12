@@ -18,7 +18,7 @@ from typing import Any
 import httpx
 import yaml
 
-from ..security import is_bundled_art_url, is_bundled_caldera_url, is_bundled_openbas_url, validate_egress_url
+from ..security import is_bundled_art_url, is_bundled_caldera_url, validate_egress_url
 from .base import (
     CheckResult,
     Connector,
@@ -178,51 +178,6 @@ class WazuhManager(Connector):
 
 
 # ----------------------------------------------------------------------------- Case / intel
-@register
-class TheHive(Connector):
-    manifest = Manifest(
-        "thehive", "TheHive", "case", "REST API v1 + webhook", ["two-way"], "API key (Bearer)",
-        [URL, F("api_key", "API key", "password", secret=True), F("organisation", "Organisation", required=False), CA],
-        ["webhook", "case_sync"], ["Cases listed", "Webhook test received"], webhook=True,
-    )
-
-    def _h(self) -> dict[str, str]:
-        h = _bearer(self)
-        if self.cfg.get("organisation"):
-            h["X-Organisation"] = str(self.cfg["organisation"])
-        return h
-
-    def test(self) -> list[CheckResult]:
-        self.json("POST", "/api/v1/query", json={"query": [{"_name": "listCase"}, {"_name": "page", "from": 0, "to": 1}]}, headers=self._h())
-        return [CheckResult("Cases listed", True)]
-
-    def create_case(self, case: dict[str, Any]) -> str:
-        sev = {"low": 1, "medium": 2, "high": 3, "critical": 4}.get(case.get("severity", "medium"), 2)
-        d = self.json("POST", "/api/v1/case", headers=self._h(), json={"title": case["title"], "description": case.get("description", ""), "severity": sev})
-        return str(d.get("_id") or d.get("id"))
-
-
-@register
-class Cortex(Connector):
-    manifest = Manifest(
-        "cortex", "Cortex", "intel", "REST API", ["action"], "API key",
-        [URL, F("api_key", "API key", "password", secret=True), F("analyzers", "Enabled analyzers", "list", required=False), CA],
-        ["enrich"], ["Analyzer list returned"],
-    )
-
-    def test(self) -> list[CheckResult]:
-        d = self.json("GET", "/api/analyzer", headers=_bearer(self))
-        return [CheckResult("Analyzer list returned", True, f"{len(d)} analyzers")]
-
-    def enrich(self, indicator: str, itype: str) -> dict[str, Any]:
-        dt = {"ip": "ip", "domain": "domain", "hash": "hash", "url": "url"}.get(itype, "other")
-        out: dict[str, Any] = {}
-        for az in (self.cfg.get("analyzers") or [])[:5]:
-            d = self.json("POST", f"/api/analyzer/{az}/run", headers=_bearer(self), json={"data": indicator, "dataType": dt})
-            out[az] = {"job": d.get("id"), "status": d.get("status")}
-        return {"analyzers": out, "verdict": "unknown"}
-
-
 @register
 class Misp(Connector):
     manifest = Manifest(
@@ -547,140 +502,6 @@ class OpenVas(Connector):
 
 
 @register
-class Shuffle(Connector):
-    manifest = Manifest(
-        "shuffle", "Shuffle", "response", "REST API + webhook", ["action", "push"], "API key",
-        [URL, F("api_key", "API key", "password", secret=True), F("exposed_workflows", "Exposed workflows", "list", required=False), CA],
-        ["action", "webhook"], ["Workflow list returned"], webhook=True,
-    )
-
-    def test(self) -> list[CheckResult]:
-        d = self.json("GET", "/api/v1/workflows", headers=_bearer(self))
-        return [CheckResult("Workflow list returned", True, f"{len(d)} workflows")]
-
-    def execute(self, action_key: str, targets: list[str], params: dict[str, Any]) -> dict[str, Any]:
-        wf = params.get("workflow")
-        if wf not in (self.cfg.get("exposed_workflows") or []):
-            raise ConnectorError("workflow not exposed")
-        d = self.json("POST", f"/api/v1/workflows/{wf}/execute", headers=_bearer(self), json={"execution_argument": {"targets": targets}})
-        return {"execution_id": d.get("execution_id", "")}
-
-
-@register
-class Opsi(Connector):
-    manifest = Manifest(
-        "opsi", "OPSI", "ops", "JSON-RPC", ["pull", "action"], "user + password",
-        [URL, F("username", "User"), F("password", "Password", "password", secret=True), F("allowed_products", "Allowed products", "list", required=False), CA],
-        ["action", "poll_assets"], ["backend_info returns"],
-    )
-
-    def _rpc(self, method: str, params: list[Any] | None = None) -> Any:
-        d = self.json("POST", "", json={"id": 1, "method": method, "params": params or []}, auth=_basic(self))
-        if d.get("error"):
-            raise ConnectorError(f"opsi error: {str(d['error'])[:120]}")
-        return d.get("result")
-
-    def test(self) -> list[CheckResult]:
-        self._rpc("backend_info")
-        return [CheckResult("backend_info returns", True)]
-
-    def execute(self, action_key: str, targets: list[str], params: dict[str, Any]) -> dict[str, Any]:
-        prod = params.get("product")
-        if action_key != "deploy_patch" or prod not in (self.cfg.get("allowed_products") or []):
-            raise ConnectorError("product not on allow-list")
-        for t in targets:
-            self._rpc("setProductActionRequestWithDependencies", [prod, t, "setup"])
-        return {"queued": len(targets)}
-
-
-@register
-class Bareos(Connector):
-    manifest = Manifest(
-        "bareos", "Bareos", "ops", "REST API / director console", ["pull", "action"], "Restricted console",
-        [URL, F("console", "Console name"), F("password", "Password", "password", secret=True), F("allowed_jobs", "Allowed jobs", "list", required=False), CA],
-        ["action"], ["status director returns"],
-    )
-
-    def test(self) -> list[CheckResult]:
-        self.json("GET", "/api/v1/status/director", auth=(str(self.cfg.get("console", "")), self.secrets.get("password", "")))
-        return [CheckResult("status director returns", True)]
-
-    def execute(self, action_key: str, targets: list[str], params: dict[str, Any]) -> dict[str, Any]:
-        job = params.get("job")
-        if job not in (self.cfg.get("allowed_jobs") or []):
-            raise ConnectorError("job not on allow-list")
-        d = self.json("POST", "/api/v1/jobs/run", json={"job": job}, auth=(str(self.cfg.get("console", "")), self.secrets.get("password", "")))
-        return {"job_id": d.get("jobid", "")}
-
-
-# ----------------------------------------------------------------------------- Ops monitoring
-@register
-class UptimeKuma(Connector):
-    manifest = Manifest(
-        "uptime_kuma", "Uptime Kuma", "ops", "Webhook + metrics", ["push", "pull"], "API key",
-        [F("url", "Metrics base URL", "url"), F("api_key", "API key", "password", secret=True), CA],
-        ["webhook", "status"], ["Metrics readable", "Test notification received"], webhook=True,
-    )
-
-    def test(self) -> list[CheckResult]:
-        r = self.request("GET", "/metrics", auth=("", self.secrets.get("api_key", "")))
-        if r.status_code != 200:
-            raise ConnectorError(f"metrics unreadable (HTTP {r.status_code})")
-        return [CheckResult("Metrics readable", True)]
-
-    def parse_webhook(self, payload: dict[str, Any]) -> list[NormAlert]:
-        hb, mon = payload.get("heartbeat") or {}, payload.get("monitor") or {}
-        if not mon:
-            return []
-        down = hb.get("status") == 0
-        name = str(mon.get("name", "monitor"))
-        return [NormAlert(
-            source_id=f"kuma-{mon.get('id')}-{hb.get('time', payload.get('msg', ''))}", title=f"{'DOWN' if down else 'UP'}: {name}",
-            severity="critical" if down else "info", time=_parse_ts(hb.get("time")), host=str(mon.get("hostname") or name),
-            category="infrastructure", rule_id="kuma.down" if down else "kuma.up", description=str(payload.get("msg", ""))[:1000],
-            raw={"monitor": name, "status": "down" if down else "up"},
-        )]
-
-
-@register
-class PrometheusConn(Connector):
-    manifest = Manifest(
-        "prometheus", "Prometheus", "ops", "HTTP API", ["pull"], "None / basic auth (private network)",
-        [URL, F("username", "User", required=False), F("password", "Password", "password", required=False, secret=True)],
-        ["status"], ["`up` query returns"],
-    )
-
-    def test(self) -> list[CheckResult]:
-        auth = (str(self.cfg["username"]), self.secrets.get("password", "")) if self.cfg.get("username") else None
-        d = self.json("GET", "/api/v1/query", params={"query": "up"}, auth=auth)
-        if d.get("status") != "success":
-            raise ConnectorError("query failed")
-        return [CheckResult("`up` query returns", True)]
-
-
-# ----------------------------------------------------------------------------- Notify / ticketing
-@register
-class ClickUp(Connector):
-    manifest = Manifest(
-        "clickup", "ClickUp", "notify", "REST API v2 + webhook", ["two-way"], "API token",
-        [F("url", "API URL", "url", default="https://api.clickup.com/api/v2"), F("api_token", "API token", "password", secret=True),
-         F("team_id", "Team ID"), F("list_id", "List ID"), F("status_map", "Status mapping", "textarea", required=False)],
-        ["notify", "webhook"], ["Test task created and deleted"], webhook=True,
-    )
-
-    def _h(self) -> dict[str, str]:
-        return {"Authorization": self.secrets.get("api_token", "")}
-
-    def test(self) -> list[CheckResult]:
-        d = self.json("POST", f"/list/{self.cfg['list_id']}/task", headers=self._h(), json={"name": "SOC platform connection test"})
-        self.request("DELETE", f"/task/{d['id']}", headers=self._h())
-        return [CheckResult("Test task created and deleted", True)]
-
-    def notify(self, subject: str, body: str, address: str) -> None:
-        self.json("POST", f"/list/{address or self.cfg['list_id']}/task", headers=self._h(), json={"name": subject[:200], "description": body[:4000]})
-
-
-@register
 class Slack(Connector):
     manifest = Manifest(
         "slack", "Slack", "notify", "Incoming webhook", ["out"], "Webhook URL",
@@ -931,33 +752,6 @@ class Grafana(Connector):
 
 
 @register
-class Zammad(Connector):
-    manifest = Manifest(
-        "zammad", "Zammad", "notify", "REST API v1", ["two-way"], "API token",
-        [URL, F("api_token", "API token", "password", secret=True), F("group", "Default group", default="Users"),
-         F("default_customer", "Default customer email", required=False), CA],
-        ["notify"], ["Current user returns"],
-        setup_hint="Generate a personal API token under your Zammad profile → Token Access.",
-    )
-
-    def _h(self) -> dict[str, str]:
-        return {"Authorization": f"Token token={self.secrets.get('api_token', '')}"}
-
-    def test(self) -> list[CheckResult]:
-        d = self.json("GET", "/api/v1/users/me", headers=self._h())
-        if "id" not in d:
-            raise ConnectorError("unexpected response shape")
-        return [CheckResult("Current user returns", True)]
-
-    def notify(self, subject: str, body: str, address: str) -> None:
-        customer = address or self.cfg.get("default_customer")
-        self.json("POST", "/api/v1/tickets", headers=self._h(), json={
-            "title": subject[:200], "group": self.cfg.get("group", "Users"), "customer": customer,
-            "article": {"subject": subject[:200], "body": body, "type": "note", "internal": False},
-        })
-
-
-@register
 class CustomTool(Connector):
     manifest = Manifest(
         "custom", "Custom tool", "ops", "Webhook (generic JSON)", ["push"], "Webhook secret (HMAC or Bearer, set after creation)",
@@ -1113,72 +907,3 @@ class AtomicRedTeam(Connector):
         return PollResult(findings=findings, checkpoint=checkpoint)
 
 
-@register
-class OpenBAS(Connector):
-    manifest = Manifest(
-        "openbas", "OpenBAS", "response", "OpenBAS/OpenAEV REST API", ["pull", "action"], "API key",
-        [URL, F("api_key", "API key", "password", secret=True)],
-        ["action", "poll_findings"], ["API reachable"],
-        setup_hint="Open-source Breach and Attack Simulation platform by Filigran (OpenBAS/OpenAEV). "
-                   "Deploy via Docker: https://github.com/OpenAEV-Platform/docker. "
-                   "Create an API token in the OpenBAS UI under Settings > Security > API access.",
-    )
-
-    def request(self, method: str, path: str = "", *, url: str | None = None, **kw: Any) -> httpx.Response:
-        internal = self.base_url()
-        target = url or f"{internal}{path}"
-        if is_bundled_openbas_url(internal) and (target == internal or target.startswith(internal + "/")):
-            try:
-                return self.client().request(method, target, **kw)
-            except httpx.HTTPError as e:
-                raise ConnectorError(f"request failed: {type(e).__name__}") from e
-        return super().request(method, path, url=url, **kw)
-
-    def _h(self) -> dict[str, str]:
-        return {"Authorization": f"Bearer {self.secrets.get('api_key', '')}", "Content-Type": "application/json"}
-
-    def test(self) -> list[CheckResult]:
-        r = self.json("GET", "/api/health", headers=self._h())
-        if isinstance(r, dict) and r.get("status") not in ("RUNNING", "ok"):
-            return [CheckResult("API reachable", False, r.get("status", "unknown status"))]
-        return [CheckResult("API reachable", True)]
-
-    def execute(self, action_key: str, targets: list[str], params: dict[str, Any]) -> dict[str, Any]:
-        if action_key == "run_scenario":
-            scenario_id = params["scenario_id"]
-            body: dict[str, Any] = {}
-            if targets:
-                body["targets"] = targets
-            d = self.json("POST", f"/api/scenarios/{scenario_id}/exercises", headers=self._h(), json=body)
-            return {"exercise_id": d.get("exercise_id", ""), "scenario_id": scenario_id, "status": d.get("status", "created")}
-        if action_key == "run_inject":
-            inject_id = params["inject_id"]
-            d = self.json("POST", f"/api/injects/{inject_id}/execute", headers=self._h(), json={"targets": targets})
-            return {"execution_id": d.get("execution_id", ""), "inject_id": inject_id, "status": d.get("status", "queued")}
-        if action_key == "stop_exercise":
-            exercise_id = params.get("exercise_id") or (targets[0] if targets else "")
-            d = self.json("PUT", f"/api/exercises/{exercise_id}", headers=self._h(), json={"exercise_status": "CANCELED"})
-            return {"exercise_id": exercise_id, "status": d.get("exercise_status", "canceled")}
-        raise ConnectorError(f"unsupported action: {action_key}")
-
-    def poll(self, checkpoint: dict[str, Any], limit: int = 500) -> PollResult:
-        params: dict[str, Any] = {"size": limit}
-        d = self.json("GET", "/api/injects/results", headers=self._h(), params=params)
-        findings = []
-        results = d if isinstance(d, list) else d.get("content", d.get("results", []))
-        for r in results:
-            tid = r.get("inject_attack_patterns", [{}])
-            technique_id = tid[0].get("attack_pattern_external_id", "") if tid else ""
-            findings.append({
-                "id": f"obas-{r.get('inject_id', r.get('id', ''))}",
-                "inject_title": r.get("inject_title", ""),
-                "technique_id": technique_id,
-                "exercise_id": r.get("exercise_id", ""),
-                "scenario": r.get("exercise_name", r.get("scenario_name", "")),
-                "status": r.get("inject_status", r.get("status", "unknown")),
-                "expectation_score": r.get("inject_expectation_score"),
-                "detected": r.get("inject_expectation_score", 0) > 0,
-                "prevention_score": r.get("inject_prevention_score"),
-                "detection_score": r.get("inject_detection_score"),
-            })
-        return PollResult(findings=findings, checkpoint=checkpoint)

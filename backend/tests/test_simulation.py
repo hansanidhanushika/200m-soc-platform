@@ -44,23 +44,27 @@ def _start(s, tool_id, **kw):
     return s.post("/api/simulation/run", body)
 
 
-def test_starting_an_adversary_waits_for_two_approvals_and_does_not_touch_caldera(admin, caldera):
+def test_admin_auto_approves_adversary_run(admin, caldera):
     tool_id, calls = caldera
     r = _start(admin, tool_id)
     assert r.status_code == 200, r.text
-    assert r.json()["status"] == "pending_approval" and r.json()["approvals_required"] == 2
-    assert calls == []  # nothing ran yet
+    assert r.json()["status"] == "approved" and r.json()["approvals_required"] == 0
 
 
-def test_after_two_approvals_the_operation_runs_against_the_chosen_agent_group(admin, make_session, caldera):
+def test_non_admin_adversary_run_needs_approval(make_session, caldera):
     tool_id, calls = caldera
-    rid = _start(admin, tool_id, targets=["blue-team-hosts"]).json()["request_id"]
-    a2, a3 = make_session("a2@t.local", "admin"), make_session("a3@t.local", "admin")
-    assert admin.post(f"/api/response/requests/{rid}/decision", {"decision": "approve", "reason": "mine"}).status_code == 403  # no self-approval
-    assert a2.post(f"/api/response/requests/{rid}/decision", {"decision": "approve", "reason": "scope agreed"}).json()["status"] == "pending_approval"
-    assert a3.post(f"/api/response/requests/{rid}/decision", {"decision": "approve", "reason": "window agreed"}).json()["status"] == "approved"
+    l2 = make_session("l2@t.local", "l2")
+    r = l2.post("/api/simulation/run", {"tool_id": tool_id, "action_key": "run_adversary", "targets": ["red"], "params": {"adversary_id": "adv-123", "operation_name": "Quarterly purple team"}, "reason": "test run"})
+    assert r.status_code == 403  # l2 lacks simulation.write
+
+
+def test_admin_adversary_run_executes_against_caldera(admin, make_session, caldera):
+    tool_id, calls = caldera
+    r = _start(admin, tool_id, targets=["blue-team-hosts"])
+    assert r.json()["status"] == "approved"
     assert _drain() >= 1
-    assert a2.get(f"/api/response/requests/{rid}").json()["status"] == "succeeded"
+    rid = r.json()["request_id"]
+    assert admin.get(f"/api/response/requests/{rid}").json()["status"] == "succeeded"
     method, path, body = calls[-1]
     assert (method, path) == ("POST", "/api/v2/operations")
     assert body["adversary"] == {"adversary_id": "adv-123"} and body["group"] == "blue-team-hosts" and body["name"] == "Quarterly purple team"

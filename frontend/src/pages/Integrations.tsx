@@ -14,8 +14,6 @@ type Manifest = { type: string; label: string; category: string; link_method: st
 
 const STEPS = ['Choose integration', 'Configure', 'Verify'];
 const BUILT_IN_WORKFLOWS = new Map([
-  ['thehive', 'Use Cases to manage investigations.'],
-  ['shuffle', 'Use Playbooks to automate response workflows.'],
   ['keycloak', 'Company SSO is configured in the deployment settings.'],
 ]);
 

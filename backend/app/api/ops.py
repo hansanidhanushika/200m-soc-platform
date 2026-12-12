@@ -299,7 +299,7 @@ def runs(rid: str, p: Principal = Depends(require("automation.read")), db: Sessi
 class DestIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: str = Field(min_length=2, max_length=160)
-    channel: Literal["slack", "telegram", "email", "clickup"]
+    channel: Literal["slack", "telegram", "email"]
     tool_id: str
     address: str = Field(default="", max_length=300)
 

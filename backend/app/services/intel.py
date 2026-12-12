@@ -23,9 +23,9 @@ RATE_LIMIT_BACKOFF = timedelta(minutes=15)
 MAX_BACKOFF = timedelta(hours=6)
 MAX_DEFERRALS = 4
 # Providers are asked in tiers, cheapest first, and the lookup stops as soon as one says malicious:
-#   1. self-hosted, no quota (MISP, Cortex, OpenCTI)   2. free with generous limits (OTX and anything else)
+#   1. self-hosted, no quota (MISP, OpenCTI)   2. free with generous limits (OTX and anything else)
 #   3. small free quotas (VirusTotal, AbuseIPDB, Shodan): only for high/critical alerts, file hashes and manual lookups.
-LOCAL_PROVIDERS = frozenset({"misp", "cortex", "opencti"})
+LOCAL_PROVIDERS = frozenset({"misp", "opencti"})
 LIMITED_PROVIDERS = frozenset({"virustotal", "abuseipdb", "shodan"})
 PRIORITY_SEVERITIES = frozenset({"high", "critical"})
 SAVED_FOR_PRIORITY = "saved for high/critical alerts, file hashes and manual lookups"

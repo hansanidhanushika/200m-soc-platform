@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 
 from app import db as dbmod
 from app.connectors.base import NormAlert
-from app.models import Alert, AlertReceipt, Asset, Server, Tool
+from app.models import Alert, AlertReceipt, Asset, Tool
 from app.security import hmac_sha256
 from app.services import ingest, polling
 from tests.helpers import jresp, mk_tool, mock_http, webhook_secret
@@ -43,7 +43,7 @@ def test_webhook_bearer_ingest_and_dedup(app, clients):
 
 
 def test_webhook_hmac_replay_skew_size_and_source(app):
-    tid = mk_tool("shuffle", "sh", {"url": "https://shuffle.corp.local", "exposed_workflows": []}, {"api_key": "k"}, webhook_auth_mode="hmac")
+    tid = mk_tool("wazuh_manager", "wm2", {"url": "https://wazuh.corp.local:55000", "username": "api"}, {"password": "pw"}, webhook_auth_mode="hmac")
     sec = webhook_secret(tid)
     c = TestClient(app, client=("10.0.0.7", 1))
     body = json.dumps({"id": "x", "rule": {"id": "1", "level": 3, "description": "t"}, "agent": {"name": "h"}}).encode()
@@ -66,25 +66,6 @@ def test_webhook_hmac_replay_skew_size_and_source(app):
 def test_webhook_for_tool_without_webhook_support_is_404(app):
     tid = mk_tool("slack", "sl", {}, {"webhook_url": "https://hooks.slack.com/x"})
     assert TestClient(app, client=("10.0.0.7", 1)).post(f"/api/webhooks/{tid}", json={}).status_code == 404
-
-
-def test_uptime_kuma_down_up_cycle(app):
-    with dbmod.session_scope() as db:
-        db.add(Server(name="PM-Tool", host="pm-tool", role="monitored"))
-    tid = mk_tool("uptime_kuma", "uk", {"url": "https://kuma.corp.local"}, {"api_key": "k"}, webhook_auth_mode="bearer")
-    h = {"Authorization": f"Bearer {webhook_secret(tid)}"}
-    c = TestClient(app, client=("10.0.0.7", 1))
-    down = {"msg": "down", "monitor": {"id": 3, "name": "PM-Tool", "hostname": "pm-tool"}, "heartbeat": {"status": 0, "time": "2026-11-06 10:00:00"}}
-    up = {"msg": "up", "monitor": {"id": 3, "name": "PM-Tool", "hostname": "pm-tool"}, "heartbeat": {"status": 1, "time": "2026-11-06 10:05:00"}}
-    assert c.post(f"/api/webhooks/{tid}", json=down, headers=h).json()["created"] == 1
-    with dbmod.session_scope() as db:
-        assert db.query(Server).one().status == "down"
-        a = db.query(Alert).filter_by(rule_id="kuma.down").one()
-        assert a.severity == "critical" and a.category == "infrastructure"
-    c.post(f"/api/webhooks/{tid}", json=up, headers=h)
-    with dbmod.session_scope() as db:
-        assert db.query(Server).one().status == "up"
-        assert db.query(Alert).filter_by(rule_id="kuma.down").one().status == "resolved"
 
 
 def test_dedup_window_collapses_repeats_and_escalates_severity():

@@ -15,14 +15,14 @@ function renderIntegrations(canWrite: boolean) {
   vi.mocked(useAuth).mockReturnValue({ can: (cap: string) => canWrite && cap === 'integrations.write' } as ReturnType<typeof useAuth>);
   vi.mocked(get).mockImplementation(async (path) => {
     if (path === '/api/integrations/tools') return [
-      { id: 'hive', type: 'thehive', label: 'TheHive', name: 'Existing case bridge', status: 'disabled' },
+      { id: 'misp', type: 'misp', label: 'MISP', name: 'Existing MISP', status: 'enabled' },
       { id: 'wazuh', type: 'wazuh_indexer', label: 'Wazuh indexer', name: 'Existing indexer', status: 'enabled' },
       { id: 'wazuh-draft', type: 'wazuh_indexer', label: 'Wazuh indexer', name: 'Second indexer', status: 'draft' },
       { id: 'openvas-draft', type: 'openvas', label: 'OpenVAS', name: 'Scanner draft', status: 'draft' },
     ];
     if (path === '/api/integrations/catalogue') return [
-      { type: 'wazuh_indexer', label: 'Wazuh indexer' }, { type: 'thehive', label: 'TheHive' },
-      { type: 'openvas', label: 'OpenVAS' }, { type: 'shuffle', label: 'Shuffle' }, { type: 'keycloak', label: 'Keycloak' }, { type: 'custom', label: 'Custom' },
+      { type: 'wazuh_indexer', label: 'Wazuh indexer' }, { type: 'misp', label: 'MISP' },
+      { type: 'openvas', label: 'OpenVAS' }, { type: 'keycloak', label: 'Keycloak' }, { type: 'custom', label: 'Custom' },
     ].map((connector) => ({ ...connector, fields: [] }));
     return [];
   });
@@ -32,27 +32,21 @@ function renderIntegrations(canWrite: boolean) {
 
 it('omits built-in workflow alternatives from Add integrations and retains existing connections', async () => {
   renderIntegrations(true);
-  await screen.findByText('Existing case bridge');
+  await screen.findByText('Existing MISP');
   fireEvent.click(screen.getByRole('tab', { name: 'Add integrations' }));
   const catalog = within(screen.getByRole('tabpanel', { name: 'Add integrations' }));
   const configured = await catalog.findByRole('button', { name: 'Wazuh indexer Configured' });
   expect(configured.classList.contains('tool-pick-configured')).toBe(true);
   expect(catalog.getByRole('button', { name: 'Custom' }).classList.contains('tool-pick-configured')).toBe(false);
   expect(catalog.getByRole('button', { name: 'OpenVAS' }).classList.contains('tool-pick-configured')).toBe(false);
-  for (const name of ['TheHive', 'Shuffle', 'Keycloak']) {
-    expect(catalog.queryByRole('button', { name })).toBeNull();
-  }
-  fireEvent.click(catalog.getByRole('button', { name: 'Find a tool' }));
-  fireEvent.change(catalog.getByRole('searchbox', { name: 'Find a tool' }), { target: { value: 'TheHive' } });
-  expect(catalog.getByText('Use Cases to manage investigations.')).toBeTruthy();
-  expect(catalog.queryByRole('button', { name: /as a custom tool/ })).toBeNull();
+  expect(catalog.queryByRole('button', { name: 'Keycloak' })).toBeNull();
   fireEvent.click(screen.getByRole('tab', { name: 'Connected' }));
-  expect(screen.getByText('Existing case bridge')).toBeTruthy();
+  expect(screen.getByText('Existing MISP')).toBeTruthy();
 });
 
 it('keeps connected integrations visible to read-only users', async () => {
   renderIntegrations(false);
-  await screen.findByText('Existing case bridge');
+  await screen.findByText('Existing MISP');
   expect(screen.queryByRole('tab', { name: 'Add integrations' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Add tool' })).toBeNull();
   expect(get).not.toHaveBeenCalledWith('/api/integrations/catalogue');

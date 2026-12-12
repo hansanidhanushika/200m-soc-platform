@@ -347,9 +347,9 @@ def seed_demo(db: Session) -> dict[str, str]:
         l1 = db.execute(select(User).where(User.email == "l1@demo.local")).scalar_one_or_none()
         if l1:
             db.add(ClientMembership(user_id=l1.id, client_id=c1.id))
-        srvs = [Server(name="Server 1 (Detection)", host="10.0.0.11", role="soc_core", criticality="critical", os="Ubuntu 24.04", status="up", coverage={"wazuh_agent": True, "uptime_kuma": True, "prometheus_exporter": True}),
-                Server(name="Server 2 (Response)", host="10.0.0.12", role="soc_core", criticality="critical", os="Ubuntu 24.04", status="up", coverage={"wazuh_agent": True, "uptime_kuma": True}),
-                Server(name="PM-Tool", host="10.0.1.21", role="monitored", criticality="high", os="Ubuntu 22.04", status="up", client_id=c1.id, coverage={"wazuh_agent": True, "uptime_kuma": True, "bareos_job": True}),
+        srvs = [Server(name="Server 1 (Detection)", host="10.0.0.11", role="soc_core", criticality="critical", os="Ubuntu 24.04", status="up", coverage={"wazuh_agent": True, "velociraptor_client": True}),
+                Server(name="Server 2 (Response)", host="10.0.0.12", role="soc_core", criticality="critical", os="Ubuntu 24.04", status="up", coverage={"wazuh_agent": True, "velociraptor_client": True}),
+                Server(name="PM-Tool", host="10.0.1.21", role="monitored", criticality="high", os="Ubuntu 22.04", status="up", client_id=c1.id, coverage={"wazuh_agent": True}),
                 Server(name="Sys200", host="10.0.1.22", role="monitored", criticality="medium", os="Windows Server 2022", status="degraded", client_id=c2.id, coverage={"wazuh_agent": True})]
         db.add_all(srvs)
         rnd = random.Random(7)
@@ -402,20 +402,3 @@ def seed_bundled_tools(db: Session) -> None:
         db.add(ConnectorState(tool_id=t.id))
         db.flush()
 
-    if s.openbas_api_key and not db.execute(select(Tool.id).where(Tool.type == "openbas")).first():
-        from .vault import get_secret_store
-        t = Tool(
-            type="openbas",
-            name="OpenBAS",
-            config={"url": s.openbas_internal_url},
-            status="tested",
-            enabled=True,
-            poll_interval=300,
-        )
-        db.add(t)
-        db.flush()
-        ref = f"tools/{t.id}/api_key"
-        get_secret_store().put(db, ref, s.openbas_api_key)
-        t.secret_refs = {"api_key": ref}
-        db.add(ConnectorState(tool_id=t.id))
-        db.flush()

@@ -19,7 +19,7 @@ from ..services.polling import POLLABLE, poll_tool
 from .common import iso
 
 router = APIRouter(prefix="/api/integrations", tags=["integrations"])
-BEARER_DEFAULT = {"wazuh_manager", "thehive", "shuffle", "uptime_kuma", "clickup"}
+BEARER_DEFAULT = {"wazuh_manager"}
 
 
 def tool_out(db: Session, t: Tool) -> dict[str, Any]:

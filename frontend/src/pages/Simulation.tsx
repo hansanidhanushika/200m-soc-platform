@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, Crosshair, Play, Shield, Target, Zap } from 'lucide-react';
+import { AlertTriangle, Crosshair, Play, Target, Zap } from 'lucide-react';
 import { useState } from 'react';
 import { Empty, ErrorBox, Loading, PageHead } from '../components/ui';
 import { get, post } from '../lib/api';
@@ -7,8 +7,8 @@ import { useAuth } from '../lib/auth';
 
 type Platform = { system_type: string; name: string; description: string; configured: boolean; tool_id: string | null; capabilities: string[] };
 
-const TYPE_ICONS: Record<string, typeof Target> = { caldera: Crosshair, atomic_red_team: Zap, openbas: Shield };
-const TYPE_COLORS: Record<string, string> = { caldera: 'var(--bad)', atomic_red_team: 'var(--warn)', openbas: 'var(--accent)' };
+const TYPE_ICONS: Record<string, typeof Target> = { caldera: Crosshair, atomic_red_team: Zap };
+const TYPE_COLORS: Record<string, string> = { caldera: 'var(--bad)', atomic_red_team: 'var(--warn)' };
 
 export default function Simulation() {
   const [tab, setTab] = useState<'platforms' | 'run' | 'results'>('platforms');
@@ -90,13 +90,11 @@ function RunPanel() {
   const ACTION_OPTIONS: Record<string, { key: string; label: string }[]> = {
     caldera: [{ key: 'run_adversary', label: 'Run adversary emulation' }, { key: 'stop_operation', label: 'Stop operation' }],
     atomic_red_team: [{ key: 'run_atomic', label: 'Run atomic test' }, { key: 'cleanup_atomic', label: 'Cleanup test' }],
-    openbas: [{ key: 'run_scenario', label: 'Run scenario' }, { key: 'run_inject', label: 'Run inject' }, { key: 'stop_exercise', label: 'Stop exercise' }],
   };
 
   const selected = configured.find((p) => p.tool_id === selectedTool);
   const actions = selected ? ACTION_OPTIONS[selected.system_type] ?? [] : [];
-  // Starting a simulation runs real attack techniques, so it needs two approvals; stopping or cleaning up runs at once.
-  const NEEDS_APPROVAL = ['run_adversary', 'run_atomic', 'run_scenario', 'run_inject'];
+  const NEEDS_APPROVAL = ['run_adversary', 'run_atomic'];
   const PARAM_TEMPLATES: Record<string, object> = {
     run_adversary: { adversary_id: '', operation_name: `sim-${new Date().toISOString().slice(0, 10)}` },
     stop_operation: { operation_id: '' },

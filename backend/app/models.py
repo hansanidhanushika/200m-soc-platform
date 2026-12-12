@@ -338,7 +338,7 @@ class Case(Base):
     tlp: Mapped[str] = mapped_column(String(10), default="AMBER")
     pap: Mapped[str] = mapped_column(String(10), default="AMBER")
     client_id: Mapped[str | None] = mapped_column(ForeignKey("clients.id"), nullable=True, index=True)
-    external_id: Mapped[str | None] = mapped_column(String(80), nullable=True)  # TheHive id
+    external_id: Mapped[str | None] = mapped_column(String(80), nullable=True)
     sync_status: Mapped[str] = mapped_column(String(20), default="pending")  # pending|synced|failed|conflict
     sync_error: Mapped[str] = mapped_column(String(500), default="")
     resolution: Mapped[str] = mapped_column(String(40), default="")
@@ -409,7 +409,7 @@ class CaseTicket(Base):
     __tablename__ = "case_tickets"
     id: Mapped[str] = _pk()
     case_id: Mapped[str] = mapped_column(ForeignKey("cases.id", ondelete="CASCADE"), index=True)
-    provider: Mapped[str] = mapped_column(String(20), default="clickup")
+    provider: Mapped[str] = mapped_column(String(20), default="")
     external_id: Mapped[str] = mapped_column(String(80), default="")
     url: Mapped[str] = mapped_column(String(500), default="")
     status: Mapped[str] = mapped_column(String(40), default="open")
@@ -730,7 +730,7 @@ class NotificationDestination(Base):
     __tablename__ = "notification_destinations"
     id: Mapped[str] = _pk()
     name: Mapped[str] = mapped_column(String(160), unique=True)
-    channel: Mapped[str] = mapped_column(String(12))  # slack|telegram|email|clickup
+    channel: Mapped[str] = mapped_column(String(12))  # slack|telegram|email
     tool_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     address: Mapped[str] = mapped_column(String(300), default="")  # channel id / chat id / recipient
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)

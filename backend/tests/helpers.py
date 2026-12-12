@@ -29,7 +29,7 @@ def mk_tool(type_: str, name: str, cfg: dict[str, Any] | None = None, secrets: d
         db.flush()
         tools_svc.store_secrets(db, t, secrets or {})
         tools_svc.ensure_state(db, t)
-        if kw.get("webhook_secret_ref") is None and type_ in ("wazuh_manager", "uptime_kuma", "thehive", "shuffle", "clickup"):
+        if kw.get("webhook_secret_ref") is None and type_ in ("wazuh_manager",):
             tools_svc.new_webhook_secret(db, t)
         return t.id
 

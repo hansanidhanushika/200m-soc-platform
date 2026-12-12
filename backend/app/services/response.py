@@ -108,7 +108,7 @@ def create_request(
             raise ResponseError("cannot determine client scope for target", 403)
         if not scope.can_see_client(cid):
             raise ResponseError("not found", 404)
-    owner_override = bool(spec.approvals and scope is not None and scope.is_superadmin and scope.user.id == requester.id and automation_rule_id is None)
+    owner_override = bool(spec.approvals and scope is not None and scope.user.role in ("admin", "superadmin") and scope.session is not None and scope.token is None and scope.user.id == requester.id and automation_rule_id is None)
     if owner_override:
         from ..deps import require_step_up
 
@@ -151,7 +151,7 @@ def decide(db: Session, p: Principal, req: ActionRequest, decision: str, reason:
     if req.expires_at <= utcnow():
         req.status = "expired"
         raise ResponseError("approval window expired", 409)
-    if req.requester_id == p.user.id and not p.is_superadmin:
+    if req.requester_id == p.user.id and p.user.role not in ("admin", "superadmin"):
         raise ResponseError("you cannot approve your own request", 403)
     cap = "response.approve_critical" if spec.risk == "critical" else "response.approve"
     if not p.can(cap):
@@ -165,7 +165,7 @@ def decide(db: Session, p: Principal, req: ActionRequest, decision: str, reason:
     if req.policy_version != int(get_setting(db, "response_policy_version", 1)):
         req.status = "expired"
         raise ResponseError("policy changed; request must be re-submitted", 409)
-    previous = db.execute(select(Approval).where(Approval.request_id == req.id, Approval.approver_id == p.user.id)).scalar_one_or_none() if p.is_superadmin else None
+    previous = db.execute(select(Approval).where(Approval.request_id == req.id, Approval.approver_id == p.user.id)).scalar_one_or_none() if p.user.role in ("admin", "superadmin") else None
     if previous is None:
         try:
             with db.begin_nested():
@@ -178,7 +178,7 @@ def decide(db: Session, p: Principal, req: ActionRequest, decision: str, reason:
         req.status = "rejected"
     else:
         n = db.execute(select(func.count(Approval.id)).where(Approval.request_id == req.id, Approval.decision == "approve")).scalar_one()
-        if p.is_superadmin or n >= req.approvals_required:
+        if p.user.role in ("admin", "superadmin") or n >= req.approvals_required:
             req.status = "approved"
             events.enqueue(db, "action.execute", {"request_id": req.id})
     events.publish(db, "action.updated", id=req.id, client_id=req.client_id)

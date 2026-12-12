@@ -16,7 +16,7 @@ from .common import iso, page_out, paginate
 
 router = APIRouter(prefix="/api", tags=["assets"])
 
-CONTROLS = ["wazuh_agent", "uptime_kuma", "prometheus_exporter", "velociraptor_client", "bareos_job", "opsi_client", "suricata", "zeek", "fail2ban", "osquery"]
+CONTROLS = ["wazuh_agent", "velociraptor_client", "suricata", "zeek", "fail2ban", "osquery"]
 
 
 def asset_out(a: Asset, detail: bool = False) -> dict[str, Any]:

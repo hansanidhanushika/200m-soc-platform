@@ -8,31 +8,31 @@ from app.models import ApprovalRequest, SecretRecord, Tool, User
 from tests.conftest import PASSWORD
 from tests.helpers import jresp, mock_http
 
-HIVE = {"type": "thehive", "name": "TheHive", "values": {"url": "https://hive.corp.local:9000", "api_key": "super-secret-key", "organisation": "SOC"}}
+HIVE = {"type": "misp", "name": "MISP", "values": {"url": "https://misp.corp.local:9000", "auth_key": "super-secret-key"}}
+WM = {"type": "wazuh_manager", "name": "WM", "values": {"url": "https://wazuh.corp.local:55000", "username": "api", "password": "pw"}}
 
 
 def test_tool_create_never_returns_or_stores_plain_secrets(admin):
     r = admin.post("/api/integrations/tools", HIVE)
     assert r.status_code == 201, r.text
     body = r.json()
-    assert "super-secret-key" not in r.text and body["secrets_set"] == ["api_key"]
-    assert body["webhook"]["secret"] and body["webhook"]["url"].endswith(f"/api/webhooks/{body['id']}")
+    assert "super-secret-key" not in r.text and body["secrets_set"] == ["auth_key"]
     with dbmod.session_scope() as db:
         t = db.get(Tool, body["id"])
         assert "api_key" not in t.config
         assert all("super-secret-key" not in s.ciphertext for s in db.query(SecretRecord))
     again = admin.get(f"/api/integrations/tools/{body['id']}").json()
-    assert "secret" not in again["webhook"] and "super-secret-key" not in str(again)
+    assert "super-secret-key" not in str(again)
 
 
 def test_tool_create_validation(admin, make_session):
     assert admin.post("/api/integrations/tools", {**HIVE, "type": "nope"}).status_code == 400
-    bad = {**HIVE, "name": "x1", "values": {"url": "http://hive.corp.local", "api_key": "k"}}
+    bad = {**HIVE, "name": "x1", "values": {"url": "http://misp.corp.local", "auth_key": "k"}}
     assert admin.post("/api/integrations/tools", bad).status_code == 400  # http
-    ssrf = {**HIVE, "name": "x2", "values": {"url": "https://169.254.169.254", "api_key": "k"}}
+    ssrf = {**HIVE, "name": "x2", "values": {"url": "https://169.254.169.254", "auth_key": "k"}}
     assert admin.post("/api/integrations/tools", ssrf).status_code == 400
-    missing = {**HIVE, "name": "x3", "values": {"url": "https://hive.corp.local"}}
-    assert admin.post("/api/integrations/tools", missing).status_code == 400  # api_key required
+    missing = {**HIVE, "name": "x3", "values": {"url": "https://misp.corp.local"}}
+    assert admin.post("/api/integrations/tools", missing).status_code == 400  # auth_key required
     extra = {**HIVE, "name": "x4", "values": {**HIVE["values"], "surprise": 1}}
     assert admin.post("/api/integrations/tools", extra).status_code == 400
     assert admin.post("/api/integrations/tools", HIVE).status_code == 201
@@ -48,10 +48,10 @@ def test_test_then_enable_flow_and_reconfigure_resets(admin):
     assert admin.post(f"/api/integrations/tools/{tid}/enable").status_code == 409  # untested
     mock_http(lambda r: jresp([]))
     r = admin.post(f"/api/integrations/tools/{tid}/test").json()
-    assert r["ok"] and r["checks"][0]["name"] == "Cases listed"
-    assert admin.post(f"/api/integrations/tools/{tid}/enable").json()["enabled"] is True  # thehive has no 'action' capability
-    out = admin.put(f"/api/integrations/tools/{tid}/config", {"values": {"organisation": "NewOrg"}}).json()
-    assert out["enabled"] is False and out["status"] == "draft" and out["config"]["organisation"] == "NewOrg" and out["secrets_set"] == ["api_key"]
+    assert r["ok"] and r["checks"][0]["name"] == "Test attribute search works"
+    assert admin.post(f"/api/integrations/tools/{tid}/enable").json()["enabled"] is True
+    out = admin.put(f"/api/integrations/tools/{tid}/config", {"values": {"url": "https://misp2.corp.local"}}).json()
+    assert out["enabled"] is False and out["status"] == "draft" and out["secrets_set"] == ["auth_key"]
     assert admin.post(f"/api/integrations/tools/{tid}/enable").status_code == 409  # re-test required
     mock_http(lambda r: httpx.Response(500))
     assert admin.post(f"/api/integrations/tools/{tid}/test").json()["ok"] is False
@@ -79,8 +79,8 @@ def test_action_tool_enable_needs_second_admin(admin, admin2):
 
 
 def test_pause_resume_rotate_disable(admin):
-    tid = admin.post("/api/integrations/tools", HIVE).json()["id"]
-    mock_http(lambda r: jresp([]))
+    tid = admin.post("/api/integrations/tools", WM).json()["id"]
+    mock_http(lambda r: httpx.Response(200, text="jwt") if r.url.path.endswith("authenticate") else jresp({"data": {"total_affected_items": 3}}))
     admin.post(f"/api/integrations/tools/{tid}/test")
     admin.post(f"/api/integrations/tools/{tid}/enable")
     assert admin.post(f"/api/integrations/tools/{tid}/pause").json()["status"] == "paused"
@@ -111,9 +111,9 @@ def test_mapping_validation(admin):
     assert r.status_code == 200 and r.json()["severity_map"] == {"12": "critical"}
 
 
-def test_catalogue_lists_all_28_with_fields(admin):
+def test_catalogue_lists_all_with_fields(admin):
     cat = admin.get("/api/integrations/catalogue").json()
-    assert len(cat) == 28 and {c["type"] for c in cat} >= {"wazuh_indexer", "thehive", "velociraptor", "keycloak", "telegram", "virustotal", "custom", "caldera", "atomic_red_team", "openbas"}
+    assert len(cat) == 18 and {c["type"] for c in cat} >= {"wazuh_indexer", "velociraptor", "keycloak", "telegram", "virustotal", "custom", "caldera", "atomic_red_team"}
     assert all(c["fields"] and c["link_method"] for c in cat)
 
 
