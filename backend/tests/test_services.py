@@ -12,7 +12,7 @@ from app import db as dbmod
 from app.db import session_factory
 from app.models import Alert, AuditEvent, AutomationRule, Case, NotificationDelivery, Outbox, ReportJob, utcnow
 from app.services import events, notifications, reports
-from tests.helpers import jresp, mk_alert, mk_tool, mock_http
+from tests.helpers import mk_alert, mk_tool, mock_http
 
 
 def _drain(n=5):

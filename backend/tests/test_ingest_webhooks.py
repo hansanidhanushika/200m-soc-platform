@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 
 from app import db as dbmod
 from app.connectors.base import NormAlert
-from app.models import Alert, AlertReceipt, Asset, Server, Tool
+from app.models import Alert, AlertReceipt, Asset, Tool
 from app.security import hmac_sha256
 from app.services import ingest, polling
 from tests.helpers import jresp, mk_tool, mock_http, webhook_secret
