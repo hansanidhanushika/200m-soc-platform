@@ -32,3 +32,9 @@ it('the eye button does not submit the surrounding form', () => {
   fireEvent.click(screen.getByRole('button', { name: 'Show password' }));
   expect(submitted).toBe(false);
 });
+
+it('labels the visibility action for an API token', () => {
+  render(<PasswordInput id="token" secretLabel="API token" value="example" onChange={() => {}} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Show API token' }));
+  expect(screen.getByRole('button', { name: 'Hide API token' }).getAttribute('aria-pressed')).toBe('true');
+});

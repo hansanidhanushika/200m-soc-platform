@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, Bell, BellOff, CheckCircle2, ChevronDown, ChevronUp, Mail, MessageCircle, Plus, Save, Send, Shield, ShieldAlert, ShieldCheck, Trash2, Wifi, WifiOff, X, Zap } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { Drawer, Empty, ErrorBox, Loading, PageHead, SearchBox } from '../components/ui';
+import { Drawer, Empty, ErrorBox, Loading, PageHead, PasswordInput, SearchBox } from '../components/ui';
 import { del, get, patch as apiPatch, post } from '../lib/api';
 import { ago } from '../lib/format';
 import { useAct } from '../lib/mut';
@@ -274,11 +274,11 @@ function ProviderDrawer({ id, onClose }: { id: string | 'new'; onClose: () => vo
             : <label>Cloudflare zone ID<input value={form.config.zone_id ?? ''} onChange={(e) => set('config', { ...form.config, zone_id: e.target.value.trim() })} pattern="[0-9a-fA-F]{32}" required /></label>}
         </>}
         <label>API URL<input value={form.api_url} onChange={(e) => set('api_url', e.target.value)} placeholder="https://api.cloudflare.com/client/v4" maxLength={2000} /></label>
-        <label>
-          API Token
-          <input type="password" value={form.api_token} onChange={(e) => set('api_token', e.target.value)} placeholder={isNew ? 'Enter API token' : 'Leave blank to keep existing'} maxLength={2000} autoComplete="off" />
-          {!isNew && detail?.has_token && <span className="field-hint">Token is set. Enter a new value to replace.</span>}
-        </label>
+        <div>
+          <label htmlFor="ddos-api-token">API Token</label>
+          <PasswordInput id="ddos-api-token" secretLabel="API token" value={form.api_token} onChange={(value) => set('api_token', value)} placeholder={isNew ? 'Enter API token' : 'Leave blank to keep existing'} maxLength={2000} autoComplete="off" />
+          {!isNew && detail?.has_token && <span className="field-hint">A token is saved. Enter a replacement to preview it before saving.</span>}
+        </div>
         <div className="mfa-card" style={{ marginTop: 4, marginBottom: 8 }}>
           <button type="button" role="switch" className="toggle-switch" aria-checked={form.enabled ? 'true' : 'false'} onClick={() => set('enabled', !form.enabled)} />
           <div>
