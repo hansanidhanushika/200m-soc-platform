@@ -12,6 +12,8 @@ from .. import audit
 from ..db import get_db
 from ..deps import Principal, require, scoped_get
 from ..models import DdosEvent, DdosProvider, DdosTrafficSample, utcnow
+from ..services import ddos_traffic
+from ..vault import get_secret_store
 from .common import iso, page_out, paginate
 
 router = APIRouter(prefix="/api/ddos", tags=["ddos"])
@@ -128,10 +130,10 @@ def create_provider(body: ProviderIn, p: Principal = Depends(require("ddos.write
         api_url=body.api_url, config=body.config, enabled=body.enabled,
         client_id=body.client_id, created_by=p.label,
     )
-    if body.api_token:
-        pr.secret_ref = body.api_token
     db.add(pr)
     db.flush()
+    if body.api_token:
+        ddos_traffic.store_token(db, pr, body.api_token)
     audit.record(db, "ddos.create", actor=p.label, actor_id=p.user.id, resource_type="ddos_provider", resource_id=pr.id, client_id=pr.client_id, ip=p.ip)
     return provider_out(pr)
 
@@ -149,10 +151,14 @@ def update_provider(pid: str, body: ProviderPatch, p: Principal = Depends(requir
     pr = scoped_get(db, DdosProvider, pid, p)
     updates = body.model_dump(exclude_unset=True)
     token = updates.pop("api_token", None)
+    if "provider_type" in updates and updates["provider_type"] not in PROVIDER_TYPES:
+        raise HTTPException(400, "Unknown DDoS provider type")
+    if any(updates.get(k, getattr(pr, k)) != getattr(pr, k) for k in ("config", "api_url", "provider_type")) or token:
+        pr.status, pr.last_error, pr.last_check_at = "draft", "", None
     for k, v in updates.items():
         setattr(pr, k, v)
-    if token is not None:
-        pr.secret_ref = token if token else None
+    if token:
+        ddos_traffic.store_token(db, pr, token)
     pr.updated_at = utcnow()
     audit.record(db, "ddos.update", actor=p.label, actor_id=p.user.id, resource_type="ddos_provider", resource_id=pr.id, client_id=pr.client_id, ip=p.ip)
     return provider_out(pr)
@@ -162,6 +168,8 @@ def update_provider(pid: str, body: ProviderPatch, p: Principal = Depends(requir
 def delete_provider(pid: str, p: Principal = Depends(require("ddos.write")), db: Session = Depends(get_db)) -> None:
     pr = scoped_get(db, DdosProvider, pid, p)
     audit.record(db, "ddos.delete", actor=p.label, actor_id=p.user.id, resource_type="ddos_provider", resource_id=pr.id, client_id=pr.client_id, ip=p.ip)
+    if pr.secret_ref == ddos_traffic.token_ref(pr):
+        get_secret_store().delete(db, pr.secret_ref)
     db.delete(pr)
 
 
@@ -169,13 +177,9 @@ def delete_provider(pid: str, p: Principal = Depends(require("ddos.write")), db:
 @router.post("/providers/{pid}/test")
 def test_provider(pid: str, p: Principal = Depends(require("ddos.write")), db: Session = Depends(get_db)) -> dict[str, Any]:
     pr = scoped_get(db, DdosProvider, pid, p)
-    if not pr.secret_ref:
-        raise HTTPException(400, "No API token configured for this provider")
-    pr.last_check_at = utcnow()
-    pr.status = "connected"
-    pr.last_error = ""
-    pr.updated_at = utcnow()
-    return {"status": "connected", "message": f"Successfully connected to {pr.provider_type} provider"}
+    db.refresh(pr, with_for_update=True)
+    ddos_traffic.collect(db, pr)
+    return {"status": pr.status, "message": pr.last_error or "Analytics connection verified"}
 
 
 # ------------------------------------------------------------------ provider traffic
@@ -188,7 +192,7 @@ def provider_traffic(
     since = utcnow() - timedelta(hours=hours)
     rows = db.execute(
         select(DdosTrafficSample)
-        .where(DdosTrafficSample.provider_id == pr.id, DdosTrafficSample.sampled_at >= since)
+        .where(DdosTrafficSample.provider_id == pr.id, DdosTrafficSample.series == ddos_traffic.series_key(pr), DdosTrafficSample.sampled_at >= since)
         .order_by(DdosTrafficSample.sampled_at)
     ).scalars().all()
     return [

@@ -124,3 +124,10 @@ The backend exposes `/healthz` for liveness. Docker probes `/readyz`, which chec
 - CI runs the full suite and the migrations on PostgreSQL 16 (as in production) as well as SQLite; the migration test fails if the models and migrations ever differ. Migrations target PostgreSQL only: SQLite development databases are built from the models by `init-db`.
 - Slack/Telegram notifiers call those SaaS APIs directly (outside the egress allow-list). Scheduled reports are generated but not emailed. Workers run in-process (not arq). OpenSearch is not used yet (alert search uses the database).
 - There is no first-run setup screen and no per-user TOTP enrolment page (OIDC mode delegates MFA to Keycloak).
+
+
+## Cloudflare DDoS monitor
+
+Under DDoS Monitoring, add a Cloudflare provider. Select website/CDN traffic and enter the zone ID, or select Magic Transit and enter the account ID. Supply a scoped token with Analytics Read access for that resource. Add api.cloudflare.com to the backend's SOC_EGRESS_ALLOWED_SUFFIXES JSON list while preserving existing entries. The monitor uses the fixed HTTPS Cloudflare GraphQL endpoint. Save the provider, reopen it, and use Test saved connection to run the same analytics query used by the collector.
+
+Enabled providers poll every five minutes, reading the past 30 minutes to pick up delayed or revised buckets. CDN bandwidth is edge response bytes converted to average bits per second over each minute. Magic Transit reports five-minute tunnel bandwidth. The chart shows measured samples from the last six hours. An accessible dataset with no measurements yields an empty chart. Failed checks preserve earlier measurements and display the collection error.
