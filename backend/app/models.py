@@ -1207,6 +1207,7 @@ class DdosEvent(Base):
 
 class DdosTrafficSample(Base):
     __tablename__ = "ddos_traffic_samples"
+    series: Mapped[str] = mapped_column(String(64), default="legacy", server_default="legacy")
     __table_args__ = (Index("ix_ddos_traffic_provider_ts", "provider_id", "sampled_at"),)
     id: Mapped[str] = _pk()
     provider_id: Mapped[str] = mapped_column(ForeignKey("ddos_providers.id", ondelete="CASCADE"), index=True)

@@ -148,7 +148,7 @@ function ProviderCard({ provider, onClick }: { provider: Provider; onClick: () =
           {isConnected ? <><Wifi size={12} />Connected</> : <><WifiOff size={12} />Disconnected</>}
         </span>
       </div>
-      <div className="uptime-card-url">{provider.provider_type} — {provider.api_url || 'No URL configured'}</div>
+      <div className="uptime-card-url">{provider.provider_type === 'cloudflare' ? (provider.config.dataset === 'magic_transit' ? 'Cloudflare Magic Transit' : 'Cloudflare CDN') : provider.provider_type} — {provider.api_url || (provider.provider_type === 'cloudflare' ? 'api.cloudflare.com' : 'No URL configured')}</div>
       <div className="uptime-card-meta">
         {provider.last_check_at && <span>Last check: {ago(provider.last_check_at)}</span>}
         {provider.last_error && <span style={{ color: 'var(--bad)' }}>{provider.last_error}</span>}
@@ -208,10 +208,11 @@ function EventRow({ event, providers }: { event: DdosEvent; providers: Provider[
 function ProviderDrawer({ id, onClose }: { id: string | 'new'; onClose: () => void }) {
   const qc = useQueryClient();
   const isNew = id === 'new';
-  const { data: detail, isLoading } = useQuery<ProviderDetail>({
+  const { data: detail, isLoading, error: detailError, refetch } = useQuery<ProviderDetail>({
     queryKey: ['ddos-provider', id],
     queryFn: () => get(`/api/ddos/providers/${id}`),
     enabled: !isNew,
+    refetchInterval: REFRESH_MS,
   });
 
   const [form, setForm] = useState({
@@ -227,12 +228,20 @@ function ProviderDrawer({ id, onClose }: { id: string | 'new'; onClose: () => vo
     mutationFn: () => isNew
       ? post('/api/ddos/providers', form)
       : apiPatch(`/api/ddos/providers/${id}`, form),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['ddos'] }); onClose(); },
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['ddos-provider', id] }); qc.invalidateQueries({ queryKey: ['ddos-traffic', id] }); qc.invalidateQueries({ queryKey: ['ddos'] }); onClose(); },
   });
 
   const test = useMutation({
-    mutationFn: () => post(`/api/ddos/providers/${id}/test`),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['ddos'] }),
+    mutationFn: async () => {
+      const result = await post<{ status: string; message: string }>(`/api/ddos/providers/${id}/test`);
+      if (result.status !== 'connected') throw new Error(result.message);
+      return result;
+    },
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: ['ddos'] });
+      void qc.invalidateQueries({ queryKey: ['ddos-provider', id] });
+      void qc.invalidateQueries({ queryKey: ['ddos-traffic', id] });
+    },
   });
 
   const remove = useMutation({
@@ -241,6 +250,8 @@ function ProviderDrawer({ id, onClose }: { id: string | 'new'; onClose: () => vo
   });
 
   if (!isNew && isLoading) return <Drawer title="Provider" onClose={onClose}><Loading /></Drawer>;
+
+  if (detailError && !detail) return <Drawer title="Provider" onClose={onClose}><ErrorBox error={detailError} onRetry={() => void refetch()} /></Drawer>;
 
   const set = (k: string, v: any) => setForm((f) => ({ ...f, [k]: v }));
 
@@ -253,6 +264,15 @@ function ProviderDrawer({ id, onClose }: { id: string | 'new'; onClose: () => vo
             {PROVIDER_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
           </select>
         </label>
+        {form.provider_type === 'cloudflare' && <>
+          <label>Traffic dataset<select value={form.config.dataset ?? 'cdn'} onChange={(e) => set('config', { ...form.config, dataset: e.target.value })}>
+            <option value="cdn">Website / CDN response bandwidth</option>
+            <option value="magic_transit">Magic Transit tunnel bandwidth</option>
+          </select></label>
+          {form.config.dataset === 'magic_transit'
+            ? <label>Cloudflare account ID<input value={form.config.account_id ?? ''} onChange={(e) => set('config', { ...form.config, account_id: e.target.value.trim() })} pattern="[0-9a-fA-F]{32}" required /></label>
+            : <label>Cloudflare zone ID<input value={form.config.zone_id ?? ''} onChange={(e) => set('config', { ...form.config, zone_id: e.target.value.trim() })} pattern="[0-9a-fA-F]{32}" required /></label>}
+        </>}
         <label>API URL<input value={form.api_url} onChange={(e) => set('api_url', e.target.value)} placeholder="https://api.cloudflare.com/client/v4" maxLength={2000} /></label>
         <label>
           API Token
@@ -263,7 +283,7 @@ function ProviderDrawer({ id, onClose }: { id: string | 'new'; onClose: () => vo
           <button type="button" role="switch" className="toggle-switch" aria-checked={form.enabled ? 'true' : 'false'} onClick={() => set('enabled', !form.enabled)} />
           <div>
             <div className="mfa-card-label">Enabled</div>
-            <p className="mfa-card-desc">When enabled, this provider will be polled for DDoS events on schedule.</p>
+            <p className="mfa-card-desc">Use one provider per dataset to monitor CDN and Magic Transit separately. Enabled providers collect every five minutes.</p>
           </div>
         </div>
 
@@ -275,8 +295,8 @@ function ProviderDrawer({ id, onClose }: { id: string | 'new'; onClose: () => vo
           </button>
           {!isNew && (
             <>
-              <button type="button" className="btn" onClick={() => test.mutate()} disabled={test.isPending}>
-                <Wifi size={14} /> {test.isPending ? 'Testing…' : 'Test Connection'}
+              <button type="button" className="btn" title="Test saved configuration" onClick={() => test.mutate()} disabled={test.isPending}>
+                <Wifi size={14} /> {test.isPending ? 'Testing…' : 'Test saved connection'}
               </button>
               <button type="button" className="btn danger" onClick={() => { if (confirm('Delete this provider?')) remove.mutate(); }} disabled={remove.isPending}>
                 <Trash2 size={14} /> Delete
@@ -284,11 +304,12 @@ function ProviderDrawer({ id, onClose }: { id: string | 'new'; onClose: () => vo
             </>
           )}
         </div>
-        {test.isSuccess && <div className="success-msg"><CheckCircle2 size={14} /> Connection successful</div>}
+        {test.isSuccess && <div className="success-msg"><CheckCircle2 size={14} /> Cloudflare analytics connection verified</div>}
         {test.error && <div className="error" role="alert">{test.error instanceof Error ? test.error.message : 'Test failed'}</div>}
       </form>
 
-      {!isNew && <TrafficChart providerId={id} />}
+      {detail?.last_error && !test.error && <div className="error" role="alert">{detail.last_error}</div>}
+      {!isNew && detail && <TrafficChart providerId={id} cdn={detail.provider_type === 'cloudflare' && detail.config.dataset !== 'magic_transit'} />}
     </Drawer>
   );
 }
@@ -300,8 +321,8 @@ function fmtBpsLabel(v: number): string {
   return `${v}bps`;
 }
 
-function TrafficChart({ providerId }: { providerId: string }) {
-  const { data, isLoading } = useQuery<{ time: string; bps_in: number; bps_out: number }[]>({
+function TrafficChart({ providerId, cdn }: { providerId: string; cdn: boolean }) {
+  const { data, isLoading, error, refetch } = useQuery<{ time: string; bps_in: number; bps_out: number }[]>({
     queryKey: ['ddos-traffic', providerId],
     queryFn: () => get(`/api/ddos/providers/${providerId}/traffic`),
     refetchInterval: 300_000,
@@ -309,18 +330,19 @@ function TrafficChart({ providerId }: { providerId: string }) {
   const [hover, setHover] = useState<number | null>(null);
 
   if (isLoading) return <div style={{ padding: '16px 0' }}><Loading /></div>;
+  if (error) return <ErrorBox error={error} onRetry={() => void refetch()} />;
   if (!data || data.length === 0) {
     return (
       <div style={{ borderTop: '1px solid var(--border)', marginTop: 16, paddingTop: 16 }}>
-        <h3 style={{ margin: '0 0 8px', fontSize: 14 }}>Network Traffic</h3>
-        <p style={{ color: 'var(--muted)', fontSize: 13 }}>No traffic data recorded yet.</p>
+        <h3 style={{ margin: '0 0 8px', fontSize: 14 }}>{cdn ? 'CDN response bandwidth' : 'Magic Transit tunnel bandwidth'}</h3>
+        <p style={{ color: 'var(--muted)', fontSize: 13 }}>No measured traffic samples in the last six hours.</p>
       </div>
     );
   }
 
   const sorted = [...data].sort((a, b) => new Date(a.time).getTime() - new Date(b.time).getTime());
-  const vals = sorted.map((d) => d.bps_in);
-  const max = Math.max(...vals, 1) * 1.1;
+  const vals = sorted.map((d) => cdn ? d.bps_out : d.bps_in);
+  const max = Math.max(...vals, ...sorted.map((d) => d.bps_out), 1) * 1.1;
 
   const w = 520, h = 160, px = 48, py = 16;
   const plotW = w - px * 2, plotH = h - py * 2;
@@ -332,6 +354,7 @@ function TrafficChart({ providerId }: { providerId: string }) {
 
   const points = sorted.map((d, i) => ({ x: xPos(d.time), y: yPos(vals[i]), bps_in: vals[i], bps_out: d.bps_out, time: d.time }));
   const line = points.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+  const outbound = points.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x.toFixed(1)},${yPos(p.bps_out).toFixed(1)}`).join(' ');
   const area = `${line} L${points[points.length - 1].x.toFixed(1)},${h - py} L${points[0].x.toFixed(1)},${h - py} Z`;
 
   const spanHours = tRange / 3_600_000;
@@ -352,7 +375,9 @@ function TrafficChart({ providerId }: { providerId: string }) {
 
   return (
     <div style={{ borderTop: '1px solid var(--border)', marginTop: 16, paddingTop: 16 }}>
-      <h3 style={{ margin: '0 0 8px', fontSize: 14 }}>Network Traffic</h3>
+      <h3 style={{ margin: '0 0 8px', fontSize: 14 }}>{cdn ? 'CDN response bandwidth' : 'Magic Transit tunnel bandwidth'}</h3>
+      {!cdn && <p className="field-hint">Solid line: ingress · Dashed line: egress</p>}
+      <small>Latest sample: {new Date(sorted[sorted.length - 1].time).toLocaleString()}</small>
       <div style={{ position: 'relative' }}>
         <svg width="100%" viewBox={`0 0 ${w} ${h}`} style={{ display: 'block', overflow: 'visible' }}>
           <defs>
@@ -372,6 +397,7 @@ function TrafficChart({ providerId }: { providerId: string }) {
           ))}
           <path d={area} fill="url(#traffic-grad)" />
           <path d={line} fill="none" stroke="var(--accent)" strokeWidth={1.5} strokeLinejoin="round" />
+          {!cdn && <path d={outbound} fill="none" stroke="var(--muted)" strokeWidth={1.5} strokeDasharray="4 3" />}
           {hover != null && points[hover] && (
             <line x1={points[hover].x} y1={py} x2={points[hover].x} y2={h - py} stroke="var(--muted)" strokeWidth={0.5} strokeDasharray="3,3" />
           )}
@@ -385,8 +411,8 @@ function TrafficChart({ providerId }: { providerId: string }) {
         </svg>
         {hover != null && points[hover] && (
           <div className="uptime-chart-tooltip" style={{ left: `${(points[hover].x / w) * 100}%`, top: `${(points[hover].y / h) * 100 - 8}%` }}>
-            <strong style={{ color: 'var(--accent)' }}>In: {fmtBpsLabel(points[hover].bps_in)}</strong>
-            <small>Out: {fmtBpsLabel(points[hover].bps_out)}</small>
+            <strong style={{ color: 'var(--accent)' }}>{cdn ? 'Response' : 'In'}: {fmtBpsLabel(points[hover].bps_in)}</strong>
+            {!cdn && <small>Out: {fmtBpsLabel(points[hover].bps_out)}</small>}
             <small>{new Date(points[hover].time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</small>
           </div>
         )}
