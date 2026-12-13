@@ -140,11 +140,17 @@ class Worker(threading.Thread):
     def __init__(self, name: str, interval: float, fn: Callable[[], object], stop: threading.Event) -> None:
         super().__init__(name=name, daemon=True)
         self.interval, self.fn, self.stop_ev = interval, fn, stop
+        self.last_success: float | None = None
+
+    def is_healthy(self) -> bool:
+        last_success = self.last_success
+        return self.is_alive() and last_success is not None and time.monotonic() - last_success < max(90, 3 * self.interval)
 
     def run(self) -> None:
         while not self.stop_ev.is_set():
             try:
                 self.fn()
+                self.last_success = time.monotonic()
             except Exception:
                 log.exception("worker %s failed", self.name)
             self.stop_ev.wait(self.interval)

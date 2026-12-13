@@ -8,9 +8,13 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from redis import Redis
+from redis.exceptions import RedisError
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 
 from .config import get_settings
-from .db import create_all
+from .db import create_all, get_engine
 
 log = logging.getLogger("soc")
 
@@ -42,9 +46,6 @@ def create_app() -> FastAPI:
                 set_role_overrides(overrides)
 
         def _deferred_init():
-            from .seed import _seed_ddos_traffic
-            with session_scope() as db:
-                _seed_ddos_traffic(db)
             from .services.geoip import init as geoip_init
             geoip_init()
 
@@ -89,5 +90,26 @@ def create_app() -> FastAPI:
     @app.get("/healthz", include_in_schema=False)
     def healthz() -> dict:
         return {"status": "ok"}
+
+    @app.get("/readyz", include_in_schema=False)
+    def readyz() -> JSONResponse:
+        try:
+            with get_engine().connect() as conn:
+                conn.execute(text("SELECT 1"))
+        except SQLAlchemyError:
+            return JSONResponse({"status": "unavailable", "check": "database"}, status_code=503)
+
+        if s.redis_url:
+            try:
+                with Redis.from_url(s.redis_url, socket_connect_timeout=1, socket_timeout=1) as client:
+                    client.ping()
+            except RedisError:
+                return JSONResponse({"status": "unavailable", "check": "redis"}, status_code=503)
+
+        if s.workers_enabled:
+            workers = getattr(app.state, "workers", ())
+            if not workers or not all(worker.is_healthy() for worker in workers):
+                return JSONResponse({"status": "unavailable", "check": "workers"}, status_code=503)
+        return JSONResponse({"status": "ok"})
 
     return app
