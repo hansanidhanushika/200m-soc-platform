@@ -77,7 +77,7 @@ export default function Dashboard() {
       </div>
       <div className="soc-period">
         {allowed && (
-          <div className="period-switch" role="group" aria-label="Reporting period">
+          <div className="period-switch" role="group" aria-label="Alert reporting period">
             {[[1, '24 hours'], [7, '7 days'], [30, '30 days']].map(([value, label]) => <button key={value} type="button" aria-pressed={days === value} onClick={() => setDays(Number(value))}>{label}</button>)}
           </div>
         )}
@@ -191,8 +191,8 @@ function OverviewData({ data, dark, map, cases }: {
             </div>
           </div>
         </section>}
-        {can('cases.read') && <section key="Active incidents" data-widget-title="Active incidents" className="panel soc-active">
-          <div className="panel-title"><h2><Shield size={18} /> Active cases</h2><Link to="/app/cases">View cases <ArrowRight size={14} /></Link></div>
+        {can('cases.read') && <section key="Active incidents" data-widget-title="Active cases now" className="panel soc-active">
+          <div className="panel-title"><h2><Shield size={18} /> Active cases now</h2><Link to="/app/cases">View cases <ArrowRight size={14} /></Link></div>
           {cases.error ? <ErrorBox error={cases.error} onRetry={() => void cases.refetch()} retrying={cases.isFetching} /> : cases.isPending ? <Loading /> : cases.data?.items.length ? (
             <div className="table-scroll"><table><thead><tr><th>Case</th><th>Severity</th><th>Status</th><th>Updated</th></tr></thead>
               <tbody>{cases.data.items.map((item) => <tr key={item.id}>

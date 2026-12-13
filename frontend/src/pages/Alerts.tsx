@@ -53,12 +53,19 @@ export default function Alerts({ workspace = 'alerts' }: { workspace?: 'alerts' 
   const changePage = (next: number) => { setPage(next); setSel(new Set()); setCur(-1); };
   const openAlert = (id: string | null) => { const n = new URLSearchParams(sp); if (id) n.set('open', id); else n.delete('open'); setSp(n); };
   const allSel = items.length > 0 && items.every((a) => sel.has(a.id));
-  const clearAll = () => { setSp(new URLSearchParams(), { replace: true }); setPage(1); setSel(new Set()); };
-  const showAll = () => { const n = new URLSearchParams(); n.set('show_all', '1'); setSp(n, { replace: true }); setPage(1); setSel(new Set()); };
-  const isDefault = explicitSev.length === 0 && !sp.has('show_all') && !f.status && !f.q && !f.category && !scoped;
-  const isShowAll = sp.has('show_all') && !f.status && !f.q && !f.category && !scoped;
-  const view = (sev: string, st: string) => f.severity.join() === sev && f.status === st && !f.q && !f.category && !scoped;
-  const setView = (sev: string, st: string) => { const n = new URLSearchParams(); if (sev) n.set('severity', sev); if (st) n.set('status', st); setSp(n, { replace: true }); setPage(1); };
+  const clearAll = () => { setSp({ show_all: '1' }, { replace: true }); setPage(1); setSel(new Set()); };
+  const severity = f.severity.join(',');
+  const defaultSeverity = DEFAULT_SEVERITIES.join(',');
+  const hasOtherFilters = Boolean(scoped || f.q || f.status || f.category);
+  function setSeverity(value: string) {
+    const next = new URLSearchParams(sp);
+    next.delete('severity');
+    next.delete('show_all');
+    if (!value) next.set('show_all', '1');
+    else if (value !== defaultSeverity) value.split(',').forEach((level) => next.append('severity', level));
+    setSp(next, { replace: true });
+    setPage(1);
+  }
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
@@ -95,19 +102,19 @@ export default function Alerts({ workspace = 'alerts' }: { workspace?: 'alerts' 
           {overviewOpen ? 'Hide alert overview' : 'Show alert overview'}
         </button>}
         {workspace === 'alerts' && can('alerts.delete') && (q.data?.total ?? 0) > 0 && (
-          <button className="btn small danger" onClick={() => setDeletingAll(true)}>Delete all alerts</button>
+          <details><summary>Queue actions</summary><button className="btn small danger" onClick={() => setDeletingAll(true)}>Delete all alerts</button></details>
         )}
       </PageHead>
       {showOverview && overviewOpen && <AlertOverview clientId={f.client_id} onInspect={inspectBucket} />}
       {scoped && <p className="notice">Filtered telemetry{f.host ? ` · Host: ${f.host}` : ''}{f.username ? ` · User: ${f.username}` : ''}{f.source ? ` · Source: ${f.source}` : ''}{f.since ? ` · Since ${when(f.since)}` : ''}{f.until ? ` · Until ${when(f.until)}` : ''}</p>}
       <div className="toolbar">
       <Chips items={[
-        { label: 'Medium+', active: isDefault, onClick: clearAll },
-        { label: 'All severities', active: isShowAll, onClick: showAll },
-        { label: 'New', active: view('', 'new'), onClick: () => setView('', 'new') },
-        { label: 'Critical', active: view('critical', ''), onClick: () => setView('critical', '') },
-        { label: 'High', active: view('high', ''), onClick: () => setView('high', '') },
-        { label: 'Investigating', active: view('', 'investigating'), onClick: () => setView('', 'investigating') },
+        { label: 'Medium+', active: severity === defaultSeverity, onClick: () => setSeverity(defaultSeverity) },
+        { label: 'All severities', active: !severity, onClick: () => setSeverity('') },
+        { label: 'New', active: f.status === 'new', onClick: () => setF('status', f.status === 'new' ? '' : 'new') },
+        { label: 'Critical', active: severity === 'critical', onClick: () => setSeverity('critical') },
+        { label: 'High', active: severity === 'high', onClick: () => setSeverity('high') },
+        { label: 'Investigating', active: f.status === 'investigating', onClick: () => setF('status', f.status === 'investigating' ? '' : 'investigating') },
       ]} />
       <SavedViews area="alerts" onApply={() => { setPage(1); setSel(new Set()); setCur(-1); }} />
       </div>
@@ -115,7 +122,7 @@ export default function Alerts({ workspace = 'alerts' }: { workspace?: 'alerts' 
         <Field label="Search" id="f-q">
           <SearchBox id="f-q" value={f.q} onChange={(value) => setF('q', value)} placeholder="Title, host, IP, user, or rule" label="Search alerts" />
         </Field>
-        <Field label="Severity" id="f-sev"><select id="f-sev" value={f.severity[0] ?? ''} onChange={(e) => { const n = new URLSearchParams(sp); n.delete('severity'); if (e.target.value) n.set('severity', e.target.value); setSp(n, { replace: true }); setPage(1); }}><option value="">All</option>{SEVERITIES.map((s) => <option key={s}>{s}</option>)}</select></Field>
+        <Field label="Severity" id="f-sev"><select id="f-sev" value={severity} onChange={(e) => setSeverity(e.target.value)}><option value={defaultSeverity}>Medium+</option>{severity.includes(',') && severity !== defaultSeverity && <option value={severity}>{f.severity.join(', ')}</option>}<option value="">All</option>{SEVERITIES.map((s) => <option key={s}>{s}</option>)}</select></Field>
         <Field label="Status" id="f-st"><select id="f-st" value={f.status} onChange={(e) => setF('status', e.target.value)}><option value="">All</option>{['new', 'acknowledged', 'investigating', 'resolved', 'false_positive'].map((s) => <option key={s}>{s}</option>)}</select></Field>
         <Field label="Category" id="f-cat"><select id="f-cat" value={f.category} onChange={(e) => setF('category', e.target.value)}><option value="">All</option><option>security</option><option>infrastructure</option></select></Field>
         {workspace !== 'alerts' && <>
@@ -130,7 +137,9 @@ export default function Alerts({ workspace = 'alerts' }: { workspace?: 'alerts' 
         </>}
         {(scoped || f.q || f.status || f.category || f.severity.length > 0) && <button className="btn small" onClick={clearAll}>Clear filters</button>}
       </div>
-      {q.isLoading ? <Skeleton lines={8} /> : q.error ? <ErrorBox error={q.error} onRetry={() => void q.refetch()} retrying={q.isFetching} /> : q.data!.items.length === 0 ? <Empty onAction={clearAll}>No alerts match these filters. Clear filters to return to the full queue.</Empty> : (
+      {q.isLoading ? <Skeleton lines={8} /> : q.error ? <ErrorBox error={q.error} onRetry={() => void q.refetch()} retrying={q.isFetching} /> : q.data!.items.length === 0 ? (severity ? <Empty action="Show all severities" onAction={() => setSeverity('')}>No alerts match the selected severity and filters.</Empty>
+        : hasOtherFilters ? <Empty onAction={clearAll}>No alerts match these filters.</Empty>
+        : <Empty>No alerts received in your scope.{can('integrations.read') && <> <Link to="/app/integration-health">View integration health</Link></>}</Empty>) : (
         <>
           <div className="table-wrap"><table>
             <thead><tr><th><input type="checkbox" style={{ width: 'auto' }} aria-label="Select all on this page" checked={allSel} onChange={() => setSel(allSel ? new Set() : new Set(items.map((a) => a.id)))} /></th><th>Severity</th><th>Alert</th><th>Host</th><th>Source IP</th><th>Source</th><th>Status</th><th>Count</th><th>Ack due</th><th>Time</th></tr></thead>
@@ -239,6 +248,11 @@ function AlertDrawer({ id, onClose }: { id: string; onClose: () => void }) {
     onSuccess: () => { toast('Alert updated'); void qc.invalidateQueries({ queryKey: ['alert', id] }); void qc.invalidateQueries({ queryKey: ['alerts'] }); void qc.invalidateQueries({ queryKey: ['triage-queue'] }); },
     onError: (e: Error) => toast(e.message, true),
   });
+  const investigation = useMutation({
+    mutationFn: () => post<{ id: string }>('/api/investigations/start', { alert_ids: [id] }),
+    onSuccess: (result) => nav(`/app/investigations/${result.id}`),
+    onError: (error: Error) => toast(error.message || 'Could not start investigation. Try again.', true),
+  });
   const toCase = useMutation({ mutationFn: () => post('/api/alerts/to-case', { alert_ids: [id] }), onSuccess: (r: any) => { ['cases', 'dashboard', 'alert', 'alerts'].forEach((key) => void qc.invalidateQueries({ queryKey: [key] })); toast(`Case #${r.number} created`); nav(`/app/cases?open=${r.id}`); }, onError: (e: Error) => toast(e.message, true) });
   const enrich = useMutation({ mutationFn: (ind: string) => post('/api/intel/enrich', { indicator: ind, alert_id: id }), onSuccess: () => toast('Enrichment queued — see Threat intel'), onError: (e: Error) => toast(e.message, true) });
   return (
@@ -249,11 +263,11 @@ function AlertDrawer({ id, onClose }: { id: string; onClose: () => void }) {
             {can('alerts.triage') && a.status === 'new' && <button className="btn primary small" onClick={() => upd.mutate({ status: 'acknowledged' })}>Acknowledge</button>}
             {can('alerts.triage') && ['new', 'acknowledged'].includes(a.status) && <button className="btn small" onClick={() => upd.mutate({ status: 'investigating' })}>Investigate</button>}
             {can('alerts.triage') && !['resolved', 'false_positive'].includes(a.status) && <button className="btn small" onClick={() => upd.mutate({ status: 'resolved' })}>Resolve</button>}
-            {can('cases.write') && !a.case_id && <button className="btn small" onClick={() => toCase.mutate()}>Create case</button>}
-            {can('cases.write') && !a.case_id && <button className="btn small" onClick={async () => { const res = await post<any>('/api/investigations/start', { alert_ids: [id] }); nav(`/app/investigations/${res.id}`); }}>Start investigation</button>}
+            {can('cases.write') && !a.case_id && <button className="btn small" disabled={investigation.isPending || toCase.isPending} onClick={() => toCase.mutate()}>{toCase.isPending ? 'Creating case…' : 'Create case'}</button>}
+            {can('cases.write') && !a.case_id && <button className="btn small" disabled={investigation.isPending || toCase.isPending} onClick={() => investigation.mutate()}>{investigation.isPending ? 'Starting investigation…' : 'Start investigation'}</button>}
             {can('response.request') && a.src_ip && <button className="btn small danger" onClick={() => setBlock(true)}>Request IP block</button>}
             {can('intel.enrich') && a.src_ip && <button className="btn small" onClick={() => enrich.mutate(a.src_ip)}>Enrich IP</button>}
-            {can('alerts.delete') && <button className="btn small danger" onClick={() => setDeleting(true)}>Delete alert</button>}
+            {can('alerts.delete') && <details><summary>More actions</summary><button className="btn small danger" onClick={() => setDeleting(true)}>Delete alert</button></details>}
           </div>
           {deleting && <DeleteAlertsModal ids={[id]} onClose={() => setDeleting(false)} onDeleted={onClose} />}
           <dl className="kv">
