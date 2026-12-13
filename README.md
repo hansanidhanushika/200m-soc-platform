@@ -112,8 +112,13 @@ optional step-up MFA for sensitive changes (`SOC_STEP_UP_REQUIRED`), RBAC with c
 two approvals for critical actions, kill switch), hash-chained audit log, secrets encrypted (Fernet) or in Vault and never returned, SSRF egress policy on every
 connector call, signed/bearer webhooks with replay protection, rate limits, CSP and security headers.
 
+## Health checks
+
+The backend exposes `/healthz` for liveness. Docker probes `/readyz`, which checks the database, configured Redis, and recent successful ticks from enabled workers. A worker is ready after its first successful tick and becomes unready if it stops or its last success is older than three intervals (with a minimum threshold of 90 seconds).
+
 ## Known limits (read before go-live)
 
+- For a staging acceptance check, sign in via Keycloak as an analyst assigned to a test client, verify the Wazuh connection, and locate a fresh alert for that client. Create a case from the alert, verify the link and audit entry, then sign in as an analyst outside that client and confirm both records are absent from their workspace. Record the connector versions and outcome.
 - Not exercised against real tools: tests use mocked HTTP for connectors, `fakeredis`, and a locally generated OIDC key. Validate each integration with **Test connection** against your real instances.
 - Velociraptor (gRPC) and OpenVAS (GMP) connectors are implemented against `pyvelociraptor` / `python-gvm` (the `connectors` extra, included in the Docker image) and tested with fakes, but not yet against a live Velociraptor or GVM 22.4+ server. Velociraptor `kill_process` is not supported. Remediation artifact names are Velociraptor's stock `*.Remediation.Quarantine` artifacts.
 - CI runs the full suite and the migrations on PostgreSQL 16 (as in production) as well as SQLite; the migration test fails if the models and migrations ever differ. Migrations target PostgreSQL only: SQLite development databases are built from the models by `init-db`.
