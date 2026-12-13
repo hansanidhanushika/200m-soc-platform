@@ -1043,3 +1043,8 @@ tr:has(.hover-actions) { position: relative; }
 @media (pointer: coarse) {
   .uptime-day-grid { min-width: 760px; }
 }
+
+.drawer-form .ddos-token-field { display: grid; gap: 6px; min-width: 0; }
+.drawer-form .ddos-token-field .password-input,
+.drawer-form .ddos-token-field input { width: 100%; box-sizing: border-box; }
+.drawer-form .ddos-token-field label { margin: 0; }

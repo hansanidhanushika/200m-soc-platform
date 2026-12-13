@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, Bell, BellOff, CheckCircle2, ChevronDown, ChevronUp, Mail, MessageCircle, Plus, Save, Send, Shield, ShieldAlert, ShieldCheck, Trash2, Wifi, WifiOff, X, Zap } from 'lucide-react';
-import { useMemo, useState } from 'react';
-import { Drawer, Empty, ErrorBox, Loading, PageHead, PasswordInput, SearchBox } from '../components/ui';
+import { AlertTriangle, Bell, BellOff, CheckCircle2, Eye, EyeOff, ChevronDown, ChevronUp, Mail, MessageCircle, Plus, Save, Send, Shield, ShieldAlert, ShieldCheck, Trash2, Wifi, WifiOff, X, Zap } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { Drawer, Empty, ErrorBox, Loading, PageHead, SearchBox } from '../components/ui';
 import { del, get, patch as apiPatch, post } from '../lib/api';
 import { ago } from '../lib/format';
 import { useAct } from '../lib/mut';
@@ -15,7 +15,7 @@ type Provider = {
   client_id: string | null; created_by: string;
   created_at: string; updated_at: string;
 };
-type ProviderDetail = Provider & { has_token: boolean };
+type ProviderDetail = Provider & { has_token: boolean; can_reveal_token: boolean };
 type DdosEvent = {
   id: string; provider_id: string; event_type: string; severity: string;
   attack_type: string; source_ips: string[]; target: string;
@@ -204,6 +204,48 @@ function EventRow({ event, providers }: { event: DdosEvent; providers: Provider[
   );
 }
 
+function ProviderTokenField({ detail, value, onChange }: { detail?: ProviderDetail; value: string; onChange: (value: string) => void }) {
+  const [saved, setSaved] = useState('');
+  const [visible, setVisible] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    if (!saved) return;
+    const timer = window.setTimeout(() => setSaved(''), 30_000);
+    const conceal = () => { if (document.hidden) setSaved(''); };
+    document.addEventListener('visibilitychange', conceal);
+    return () => { window.clearTimeout(timer); document.removeEventListener('visibilitychange', conceal); };
+  }, [saved]);
+  const revealSaved = Boolean(!value && detail?.has_token && detail.can_reveal_token);
+  const shown = Boolean(saved || (value && visible));
+  const label = `${shown ? 'Hide' : 'Show'} ${revealSaved ? 'saved ' : ''}API token`;
+  async function toggle() {
+    if (saved) { setSaved(''); return; }
+    if (!revealSaved || !detail) { setVisible(!visible); return; }
+    setError('');
+    setBusy(true);
+    try {
+      const result = await post<{ token: string }>(`/api/ddos/providers/${detail.id}/token/reveal`);
+      if (!document.hidden) setSaved(result.token);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Could not reveal the saved token');
+    } finally { setBusy(false); }
+  }
+  return <div className="field ddos-token-field">
+    <label htmlFor="ddos-api-token">API Token</label>
+    <div className="password-input">
+      <input id="ddos-api-token" type={shown ? 'text' : 'password'} value={saved || value}
+        readOnly={Boolean(saved) || busy} autoComplete="off" spellCheck={false} maxLength={2000}
+        placeholder={detail?.has_token ? 'Saved token · enter a replacement' : 'Enter API token'}
+        onChange={(event) => onChange(event.target.value)} />
+      <button type="button" className="eye" disabled={busy || (!value && !revealSaved)} aria-label={label} title={label}
+        aria-pressed={shown} aria-busy={busy} onClick={() => void toggle()}>{shown ? <EyeOff size={16} /> : <Eye size={16} />}</button>
+    </div>
+    {saved && <small>Saved token · hides automatically in 30 seconds</small>}
+    {error && <div className="error" role="alert">{error}</div>}
+  </div>;
+}
+
 // ------------------------------------------------------------------ provider drawer
 function ProviderDrawer({ id, onClose }: { id: string | 'new'; onClose: () => void }) {
   const qc = useQueryClient();
@@ -274,11 +316,7 @@ function ProviderDrawer({ id, onClose }: { id: string | 'new'; onClose: () => vo
             : <label>Cloudflare zone ID<input value={form.config.zone_id ?? ''} onChange={(e) => set('config', { ...form.config, zone_id: e.target.value.trim() })} pattern="[0-9a-fA-F]{32}" required /></label>}
         </>}
         <label>API URL<input value={form.api_url} onChange={(e) => set('api_url', e.target.value)} placeholder="https://api.cloudflare.com/client/v4" maxLength={2000} /></label>
-        <div>
-          <label htmlFor="ddos-api-token">API Token</label>
-          <PasswordInput id="ddos-api-token" secretLabel="API token" value={form.api_token} onChange={(value) => set('api_token', value)} placeholder={isNew ? 'Enter API token' : 'Leave blank to keep existing'} maxLength={2000} autoComplete="off" />
-          {!isNew && detail?.has_token && <span className="field-hint">A token is saved. Enter a replacement to preview it before saving.</span>}
-        </div>
+        <ProviderTokenField detail={detail} value={form.api_token} onChange={(value) => set('api_token', value)} />
         <div className="mfa-card" style={{ marginTop: 4, marginBottom: 8 }}>
           <button type="button" role="switch" className="toggle-switch" aria-checked={form.enabled ? 'true' : 'false'} onClick={() => set('enabled', !form.enabled)} />
           <div>
@@ -665,7 +703,7 @@ export default function DdosMonitoring() {
 
       {tab === 'notifications' && <NotificationsTab />}
 
-      {drawer && <ProviderDrawer id={drawer} onClose={() => setDrawer(null)} />}
+      {drawer && <ProviderDrawer key={drawer} id={drawer} onClose={() => setDrawer(null)} />}
     </div>
   );
 }
