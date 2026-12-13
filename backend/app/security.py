@@ -111,6 +111,24 @@ def _default_resolve(host: str) -> list[str]:
         raise SecurityError(f"cannot resolve host {host}") from e
 
 
+CLOUDFLARE_ANALYTICS_URL = "https://api.cloudflare.com/client/v4/graphql"
+
+
+def validate_cloudflare_analytics_url(url: str) -> str:
+    if url != CLOUDFLARE_ANALYTICS_URL:
+        raise SecurityError("unexpected Cloudflare Analytics destination")
+    if not get_settings().cloudflare_analytics_egress:
+        raise SecurityError("Cloudflare Analytics egress is disabled")
+    addresses = _default_resolve("api.cloudflare.com")
+    for address in addresses:
+        ip = ipaddress.ip_address(address)
+        if not ip.is_global or ip.is_multicast:
+            raise SecurityError("Cloudflare Analytics must resolve to a public address")
+    if not addresses:
+        raise SecurityError("Cloudflare Analytics hostname did not resolve")
+    return url
+
+
 def validate_egress_url(url: str, *, resolver: Resolver | None = None, allow_loopback: bool = False) -> str:
     """Raise SecurityError unless `url` is https (or http when explicitly allowed), has no
     credentials, and resolves only to approved internal networks."""

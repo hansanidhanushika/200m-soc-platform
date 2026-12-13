@@ -70,6 +70,7 @@ class Settings(BaseSettings):
     login_rate_per_minute: int = 10
     # Egress policy for connectors (SSRF protection)
     allow_http_connectors: bool = False
+    cloudflare_analytics_egress: bool = True
     egress_allowed_suffixes: list[str] = [".corp.local", ".sec.company.local"]
     egress_allowed_cidrs: list[str] = ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"]
     report_dir: str = "./reports"

@@ -140,10 +140,13 @@ class Connector:
     def base_url(self) -> str:
         return str(self.cfg.get("url", "")).rstrip("/")
 
+    def validate_destination(self, url: str) -> str:
+        return validate_egress_url(url)
+
     def request(self, method: str, path: str = "", *, url: str | None = None, **kw: Any) -> httpx.Response:
         target = url or f"{self.base_url()}{path}"
         try:
-            validate_egress_url(target)
+            self.validate_destination(target)
         except ValueError as e:
             raise ConnectorError(f"egress policy: {e}") from e
         try:
