@@ -148,7 +148,7 @@ function ProviderCard({ provider, onClick }: { provider: Provider; onClick: () =
           {isConnected ? <><Wifi size={12} />Connected</> : <><WifiOff size={12} />Disconnected</>}
         </span>
       </div>
-      <div className="uptime-card-url">{provider.provider_type} — {provider.api_url || (provider.provider_type === 'cloudflare' ? 'api.cloudflare.com' : 'No URL configured')}</div>
+      <div className="uptime-card-url">{provider.provider_type === 'cloudflare' ? (provider.config.dataset === 'magic_transit' ? 'Cloudflare Magic Transit' : 'Cloudflare CDN') : provider.provider_type} — {provider.api_url || (provider.provider_type === 'cloudflare' ? 'api.cloudflare.com' : 'No URL configured')}</div>
       <div className="uptime-card-meta">
         {provider.last_check_at && <span>Last check: {ago(provider.last_check_at)}</span>}
         {provider.last_error && <span style={{ color: 'var(--bad)' }}>{provider.last_error}</span>}
@@ -283,7 +283,7 @@ function ProviderDrawer({ id, onClose }: { id: string | 'new'; onClose: () => vo
           <button type="button" role="switch" className="toggle-switch" aria-checked={form.enabled ? 'true' : 'false'} onClick={() => set('enabled', !form.enabled)} />
           <div>
             <div className="mfa-card-label">Enabled</div>
-            <p className="mfa-card-desc">Enabled Cloudflare providers collect traffic every five minutes.</p>
+            <p className="mfa-card-desc">Use one provider per dataset to monitor CDN and Magic Transit separately. Enabled providers collect every five minutes.</p>
           </div>
         </div>
 
@@ -334,7 +334,7 @@ function TrafficChart({ providerId, cdn }: { providerId: string; cdn: boolean })
   if (!data || data.length === 0) {
     return (
       <div style={{ borderTop: '1px solid var(--border)', marginTop: 16, paddingTop: 16 }}>
-        <h3 style={{ margin: '0 0 8px', fontSize: 14 }}>{cdn ? 'CDN response bandwidth' : 'Inbound tunnel bandwidth'}</h3>
+        <h3 style={{ margin: '0 0 8px', fontSize: 14 }}>{cdn ? 'CDN response bandwidth' : 'Magic Transit tunnel bandwidth'}</h3>
         <p style={{ color: 'var(--muted)', fontSize: 13 }}>No measured traffic samples in the last six hours.</p>
       </div>
     );
@@ -342,7 +342,7 @@ function TrafficChart({ providerId, cdn }: { providerId: string; cdn: boolean })
 
   const sorted = [...data].sort((a, b) => new Date(a.time).getTime() - new Date(b.time).getTime());
   const vals = sorted.map((d) => cdn ? d.bps_out : d.bps_in);
-  const max = Math.max(...vals, 1) * 1.1;
+  const max = Math.max(...vals, ...sorted.map((d) => d.bps_out), 1) * 1.1;
 
   const w = 520, h = 160, px = 48, py = 16;
   const plotW = w - px * 2, plotH = h - py * 2;
@@ -354,6 +354,7 @@ function TrafficChart({ providerId, cdn }: { providerId: string; cdn: boolean })
 
   const points = sorted.map((d, i) => ({ x: xPos(d.time), y: yPos(vals[i]), bps_in: vals[i], bps_out: d.bps_out, time: d.time }));
   const line = points.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+  const outbound = points.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x.toFixed(1)},${yPos(p.bps_out).toFixed(1)}`).join(' ');
   const area = `${line} L${points[points.length - 1].x.toFixed(1)},${h - py} L${points[0].x.toFixed(1)},${h - py} Z`;
 
   const spanHours = tRange / 3_600_000;
@@ -374,7 +375,8 @@ function TrafficChart({ providerId, cdn }: { providerId: string; cdn: boolean })
 
   return (
     <div style={{ borderTop: '1px solid var(--border)', marginTop: 16, paddingTop: 16 }}>
-      <h3 style={{ margin: '0 0 8px', fontSize: 14 }}>{cdn ? 'CDN response bandwidth' : 'Inbound tunnel bandwidth'}</h3>
+      <h3 style={{ margin: '0 0 8px', fontSize: 14 }}>{cdn ? 'CDN response bandwidth' : 'Magic Transit tunnel bandwidth'}</h3>
+      {!cdn && <p className="field-hint">Solid line: ingress · Dashed line: egress</p>}
       <small>Latest sample: {new Date(sorted[sorted.length - 1].time).toLocaleString()}</small>
       <div style={{ position: 'relative' }}>
         <svg width="100%" viewBox={`0 0 ${w} ${h}`} style={{ display: 'block', overflow: 'visible' }}>
@@ -395,6 +397,7 @@ function TrafficChart({ providerId, cdn }: { providerId: string; cdn: boolean })
           ))}
           <path d={area} fill="url(#traffic-grad)" />
           <path d={line} fill="none" stroke="var(--accent)" strokeWidth={1.5} strokeLinejoin="round" />
+          {!cdn && <path d={outbound} fill="none" stroke="var(--muted)" strokeWidth={1.5} strokeDasharray="4 3" />}
           {hover != null && points[hover] && (
             <line x1={points[hover].x} y1={py} x2={points[hover].x} y2={h - py} stroke="var(--muted)" strokeWidth={0.5} strokeDasharray="3,3" />
           )}
