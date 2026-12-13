@@ -16,7 +16,7 @@ it('preserves host scope and all severities when selecting a status', async () =
   vi.mocked(get).mockResolvedValue({ items: [], total: 0 });
   render(<MemoryRouter initialEntries={['/app/alerts?host=sensor']}><QueryClientProvider client={new QueryClient()}><Alerts /></QueryClientProvider></MemoryRouter>);
   fireEvent.click(await screen.findByRole('button', { name: 'Show all severities' }));
-  fireEvent.click(screen.getByRole('button', { name: 'New', exact: true }));
+  fireEvent.click(screen.getByRole('button', { name: 'New' }));
   expect(screen.getByRole('button', { name: 'All severities' }).getAttribute('aria-pressed')).toBe('true');
   expect(screen.getByRole('button', { name: 'New' }).getAttribute('aria-pressed')).toBe('true');
   await waitFor(() => expect(get).toHaveBeenCalledWith('/api/alerts', expect.objectContaining({ severity: [], status: ['new'], host: 'sensor' })));
