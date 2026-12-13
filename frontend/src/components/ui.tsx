@@ -40,12 +40,12 @@ export function Drawer({ title, children, onClose, wide }: { title: ReactNode; c
 }
 
 /** Password field with an eye button that shows or hides what is typed. */
-export function PasswordInput({ id, value, onChange, autoComplete = 'new-password', maxLength, placeholder }: { id: string; value: string; onChange: (v: string) => void; autoComplete?: string; maxLength?: number; placeholder?: string }) {
+export function PasswordInput({ id, value, onChange, autoComplete = 'new-password', maxLength, placeholder, secretLabel = 'password' }: { secretLabel?: string; id: string; value: string; onChange: (v: string) => void; autoComplete?: string; maxLength?: number; placeholder?: string }) {
   const [show, setShow] = useState(false);
   return (
     <div className="password-input">
       <input id={id} type={show ? 'text' : 'password'} autoComplete={autoComplete} maxLength={maxLength} placeholder={placeholder} value={value} onChange={(e) => onChange(e.target.value)} />
-      <button type="button" className="eye" aria-label={show ? 'Hide password' : 'Show password'} aria-pressed={show} title={show ? 'Hide password' : 'Show password'} onClick={() => setShow((v) => !v)}>
+      <button type="button" className="eye" aria-label={`${show ? 'Hide' : 'Show'} ${secretLabel}`} aria-pressed={show} title={`${show ? 'Hide' : 'Show'} ${secretLabel}`} onClick={() => setShow((v) => !v)}>
         {show ? <EyeOff size={16} /> : <Eye size={16} />}
       </button>
     </div>
