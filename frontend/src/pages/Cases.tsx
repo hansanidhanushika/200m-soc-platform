@@ -45,8 +45,9 @@ export default function Cases() {
         <label className="row" style={{ gap: 6 }}><input type="checkbox" checked={f.mine} onChange={(e) => setF('mine', e.target.checked ? '1' : '')} /> Mine</label>
         {(f.q || f.status || f.severity || f.mine) && <button className="btn" onClick={() => { setSp(new URLSearchParams(), { replace: true }); setPage(1); }}>Clear filters</button>}
       </div>
-      {q.isLoading ? <Skeleton lines={6} /> : q.error ? <ErrorBox error={q.error} onRetry={() => void q.refetch()} retrying={q.isFetching} /> : q.data!.items.length === 0 ? <Empty onAction={() => { setSp(new URLSearchParams()); setPage(1); }}>{!hasClientAccess ? 'No clients are assigned to your account.' : f.q || f.status || f.severity || f.mine
-        ? 'No cases match these filters.' : 'No cases are visible in your client scope.'}</Empty> : (
+      {q.isLoading ? <Skeleton lines={6} /> : q.error ? <ErrorBox error={q.error} onRetry={() => void q.refetch()} retrying={q.isFetching} /> : q.data!.items.length === 0 ? (!hasClientAccess ? <Empty>No clients are assigned to your account. Ask your administrator for client access.</Empty>
+        : f.q || f.status || f.severity || f.mine ? <Empty onAction={() => { setSp(new URLSearchParams()); setPage(1); }}>No cases match these filters.</Empty>
+        : <Empty onAction={can('cases.write') ? () => setCreating(true) : undefined} action="New case">No cases are visible in your client scope.</Empty>) : (
         <>
           <div className="table-wrap"><table><thead><tr><th>#</th><th>Title</th><th>Severity</th><th>Status</th><th>Owner</th><th>Resolve SLA</th><th>Sync</th><th>Created</th></tr></thead>
             <tbody>{q.data!.items.map((c) => <tr key={c.id} tabIndex={0} style={{ cursor: 'pointer' }} onClick={() => openCase(c.id)} onKeyDown={(e) => { if (e.target === e.currentTarget && e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); openCase(c.id); } }}>
