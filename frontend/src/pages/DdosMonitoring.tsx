@@ -231,7 +231,7 @@ function ProviderTokenField({ detail, value, onChange }: { detail?: ProviderDeta
       setError(failure instanceof Error ? failure.message : 'Could not reveal the saved token');
     } finally { setBusy(false); }
   }
-  return <div className="field ddos-token-field">
+  return <div className="ddos-token-field">
     <label htmlFor="ddos-api-token">API Token</label>
     <div className="password-input">
       <input id="ddos-api-token" type={shown ? 'text' : 'password'} value={saved || value}
@@ -299,7 +299,7 @@ function ProviderDrawer({ id, onClose }: { id: string | 'new'; onClose: () => vo
 
   return (
     <Drawer title={isNew ? 'Add DDoS Provider' : `Edit — ${detail?.name ?? ''}`} onClose={onClose} wide>
-      <form className="drawer-form" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
+      <form className="drawer-form ddos-provider-form" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
         <label>Name<input value={form.name} onChange={(e) => set('name', e.target.value)} required maxLength={200} /></label>
         <label>Provider Type
           <select value={form.provider_type} onChange={(e) => set('provider_type', e.target.value)}>
