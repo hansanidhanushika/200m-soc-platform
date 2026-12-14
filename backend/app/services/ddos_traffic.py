@@ -12,10 +12,16 @@ from sqlalchemy.orm import Session
 from ..connectors.base import Connector, ConnectorError
 from ..db import session_scope
 from ..models import DdosProvider, DdosTrafficSample, utcnow
+from ..security import validate_cloudflare_analytics_url
 from ..vault import get_secret_store
 
 API = "https://api.cloudflare.com/client/v4"
 WINDOW = timedelta(minutes=30)
+
+
+class CloudflareAnalytics(Connector):
+    def validate_destination(self, url: str) -> str:
+        return validate_cloudflare_analytics_url(url)
 
 
 def token_ref(provider: DdosProvider) -> str:
@@ -72,9 +78,9 @@ def fetch_samples(provider: DdosProvider, token: str) -> dict[datetime, tuple[fl
         """
         groups = " ".join(fields.replace("FIELD", direction).replace("DIRECTION", direction) for direction in ("ingress", "egress"))
         query = "query TunnelTraffic($zone: string!, $start: Time!, $end: Time!) { viewer { accounts(filter: {accountTag: $zone}) {" + groups + "} } }"
-    connector = Connector({"url": API}, {})
+    connector = CloudflareAnalytics({"url": API}, {})
     try:
-        response = connector.request("POST", "/graphql", headers={"Authorization": f"Bearer {token}"},
+        response = connector.request("POST", "/graphql", follow_redirects=False, headers={"Authorization": f"Bearer {token}"},
                                      json={"query": query, "variables": variables})
     finally:
         connector.close()
