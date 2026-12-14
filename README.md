@@ -109,7 +109,7 @@ The **Attack Simulation** page drives [MITRE Caldera](https://github.com/mitre/c
 
 HttpOnly SameSite=Strict server-side sessions (idle 15 min, absolute 8 h), CSRF token + Origin check, OIDC auth code + PKCE with pinned algorithms,
 optional step-up MFA for sensitive changes (`SOC_STEP_UP_REQUIRED`), RBAC with client scoping, request-approve-execute response engine (no self-approval, payload-hash binding,
-two approvals for critical actions, kill switch), hash-chained audit log, secrets encrypted (Fernet) or in Vault and never returned, SSRF egress policy on every
+two approvals for critical actions, kill switch), hash-chained audit log, secrets encrypted (Fernet) or in Vault, SSRF egress policy on every
 connector call, signed/bearer webhooks with replay protection, rate limits, CSP and security headers.
 
 ## Health checks
@@ -129,5 +129,7 @@ The backend exposes `/healthz` for liveness. Docker probes `/readyz`, which chec
 ## Cloudflare DDoS monitor
 
 Under DDoS Monitoring, add a Cloudflare provider. Select website/CDN traffic and enter the zone ID, or select Magic Transit and enter the account ID. Supply a scoped token with Analytics Read access for that resource. The collector permits the fixed HTTPS Cloudflare GraphQL endpoint when it resolves to public addresses. Set `SOC_CLOUDFLARE_ANALYTICS_EGRESS=false` to disable this outbound connection. The general connector allow-list is configured independently. Save the provider, reopen it, and use Test saved connection to run the same analytics query used by the collector.
+
+The API Token eye can reveal the saved Cloudflare credential for an interactive super admin with recent MFA. Each reveal creates an audit entry. The saved token hides after 30 seconds or when the tab is hidden.
 
 Enabled providers poll every five minutes, reading the past 30 minutes to pick up delayed or revised buckets. CDN bandwidth is edge response bytes converted to average bits per second over each minute. Magic Transit reports five-minute tunnel bandwidth. The chart shows measured samples from the last six hours. An accessible dataset with no measurements yields an empty chart. Failed checks preserve earlier measurements and display the collection error.

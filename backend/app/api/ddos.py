@@ -143,7 +143,25 @@ def get_provider(pid: str, p: Principal = Depends(require("ddos.read")), db: Ses
     pr = scoped_get(db, DdosProvider, pid, p)
     d = provider_out(pr)
     d["has_token"] = bool(pr.secret_ref)
+    d["can_reveal_token"] = p.is_superadmin and p.can("ddos.write")
     return d
+
+
+@router.post("/providers/{pid}/token/reveal")
+def reveal_token(pid: str, p: Principal = Depends(require("ddos.write")), db: Session = Depends(get_db)) -> dict[str, str]:
+    pr = scoped_get(db, DdosProvider, pid, p)
+    if not p.is_superadmin or p.session is None:
+        raise HTTPException(403, "An interactive super-admin session is required")
+    if p.session.step_up_until is None or p.session.step_up_until <= utcnow():
+        raise HTTPException(403, {"code": "step_up_required", "detail": "Verify your identity to view the token"})
+    token = pr.secret_ref
+    if token == ddos_traffic.token_ref(pr):
+        token = get_secret_store().get(db, token)
+    if not token:
+        raise HTTPException(404, "No saved token available")
+    audit.record(db, "ddos.token_reveal", actor=p.label, actor_id=p.user.id, resource_type="ddos_provider",
+                 resource_id=pr.id, client_id=pr.client_id, ip=p.ip)
+    return {"token": token}
 
 
 @router.patch("/providers/{pid}")
