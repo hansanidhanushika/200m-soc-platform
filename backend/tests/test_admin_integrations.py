@@ -113,7 +113,7 @@ def test_mapping_validation(admin):
 
 def test_catalogue_lists_all_with_fields(admin):
     cat = admin.get("/api/integrations/catalogue").json()
-    assert len(cat) == 18 and {c["type"] for c in cat} >= {"wazuh_indexer", "velociraptor", "keycloak", "telegram", "virustotal", "custom", "caldera", "atomic_red_team"}
+    assert len(cat) == 19 and {c["type"] for c in cat} >= {"wazuh_indexer", "velociraptor", "keycloak", "telegram", "virustotal", "custom", "caldera", "atomic_red_team", "openbas"}
     assert all(c["fields"] and c["link_method"] for c in cat)
 
 
