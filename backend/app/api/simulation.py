@@ -16,9 +16,9 @@ from ..policy import ACTIONS
 from ..services import response, tools_svc
 
 router = APIRouter(prefix="/api/simulation", tags=["simulation"])
-SIM_TYPES = ("caldera", "atomic_red_team")
-APPROVAL_ACTIONS = {"run_adversary", "run_atomic"}
-DIRECT_ACTIONS = {"caldera": {"stop_operation"}, "atomic_red_team": {"cleanup_atomic"}}
+SIM_TYPES = ("caldera", "atomic_red_team", "openbas")
+APPROVAL_ACTIONS = {"run_adversary", "run_atomic", "run_scenario", "run_inject"}
+DIRECT_ACTIONS = {"caldera": {"stop_operation"}, "atomic_red_team": {"cleanup_atomic"}, "openbas": {"stop_exercise"}}
 
 
 @router.get("/platforms")
