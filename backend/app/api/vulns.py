@@ -51,6 +51,19 @@ def vuln_summary(p: Principal = Depends(require("vulns.read")), db: Session = De
     return {"by_severity": out, "overdue": overdue}
 
 
+@router.get("/vulnerabilities/{fid}")
+def get_finding(fid: str, p: Principal = Depends(require("vulns.read")), db: Session = Depends(get_db)) -> dict[str, Any]:
+    f = scoped_get(db, Finding, fid, p)
+    out = finding_out(f)
+    from ..models import Asset
+    asset = db.get(Asset, f.asset_id)
+    if asset:
+        out["asset_hostname"] = asset.hostname
+        out["asset_ips"] = asset.ips or []
+        out["asset_os"] = asset.os
+    return out
+
+
 class FindingPatch(BaseModel):
     model_config = ConfigDict(extra="forbid")
     status: Literal["open", "in_progress", "remediated", "accepted_risk", "false_positive"] | None = None

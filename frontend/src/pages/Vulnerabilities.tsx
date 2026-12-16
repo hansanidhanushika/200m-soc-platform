@@ -1,17 +1,19 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Empty, ErrorBox, Field, Loading, Modal, PageHead, Pager, SearchBox, Sev } from '../components/ui';
+import { Drawer, Empty, ErrorBox, Field, Loading, Modal, PageHead, Pager, SearchBox, Sev } from '../components/ui';
 import { get, patch, type Page } from '../lib/api';
 import { useAuth } from '../lib/auth';
-import { SEVERITIES, titleCase, until } from '../lib/format';
+import { SEVERITIES, ago, titleCase, until } from '../lib/format';
 import { useAct } from '../lib/mut';
 
 const STATUSES = ['open', 'in_progress', 'remediated', 'accepted_risk', 'false_positive'];
 
+const SRC_LABELS: Record<string, string> = { openvas: 'OpenVAS', wazuh: 'Wazuh', nessus: 'Nessus', qualys: 'Qualys', rapid7: 'Rapid7' };
+
 export default function Vulnerabilities() {
   const [page, setPage] = useState(1);
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const [f, setF] = useState(() => ({ q: '', severity: params.get('severity') ?? '', status: params.get('status') ?? 'open' }));
   const [edit, setEdit] = useState<any>(null);
   const { can } = useAuth();
@@ -19,6 +21,8 @@ export default function Vulnerabilities() {
   const q = useQuery({ queryKey: ['vulns', f, page], queryFn: () => get<Page<any>>('/api/vulnerabilities', { q: f.q, severity: f.severity ? [f.severity] : [], status: f.status ? [f.status] : [], page, limit: 50 }) });
   const open = (s: string) => Object.entries(sum.data?.by_severity?.[s] ?? {}).filter(([k]) => k === 'open' || k === 'in_progress').reduce((n, [, v]) => n + (v as number), 0);
   const upd = (k: string, v: string) => { setF({ ...f, [k]: v }); setPage(1); };
+  const openId = params.get('open');
+  const openDetail = (id: string | null) => { const n = new URLSearchParams(params); if (id) n.set('open', id); else n.delete('open'); setParams(n, { replace: true }); };
   return (
     <>
       <PageHead title="Vulnerabilities" sub="Findings merged from OpenVAS and Wazuh, tracked to remediation deadlines." />
@@ -33,14 +37,75 @@ export default function Vulnerabilities() {
       </div>
       {q.isLoading ? <Loading /> : q.error ? <ErrorBox error={q.error} /> : q.data!.items.length === 0 ? <Empty>No findings match.</Empty> : (
         <>
-          <div className="table-wrap"><table><thead><tr><th>ID</th><th>Title</th><th>Severity</th><th>CVSS</th><th>Component</th><th>Status</th><th>Deadline</th><th /></tr></thead>
-            <tbody>{q.data!.items.map((x) => <tr key={x.id}><td className="mono">{x.vuln_id}</td><td className="wrap">{x.title}</td><td><Sev v={x.severity} /></td><td>{x.cvss != null ? Number(x.cvss).toFixed(1) : '—'}</td><td>{x.component}</td><td>{titleCase(x.status)}</td><td>{x.status === 'open' || x.status === 'in_progress' ? until(x.deadline) : '—'}</td>
-              <td>{can('vulns.write') && <button className="btn small" onClick={() => setEdit(x)}>Update</button>}</td></tr>)}</tbody></table></div>
+          <div className="table-wrap"><table><thead><tr><th>ID</th><th>Title</th><th>Severity</th><th>CVSS</th><th>Component</th><th>Source</th><th>Status</th><th>Deadline</th><th /></tr></thead>
+            <tbody>{q.data!.items.map((x) => <tr key={x.id} tabIndex={0} style={{ cursor: 'pointer' }} onClick={() => openDetail(x.id)} onKeyDown={(e) => { if (e.target === e.currentTarget && e.key === 'Enter') { e.preventDefault(); openDetail(x.id); } }}>
+              <td className="mono">{x.vuln_id}</td><td className="wrap">{x.title}</td><td><Sev v={x.severity} /></td><td>{x.cvss != null ? Number(x.cvss).toFixed(1) : '—'}</td><td>{x.component}</td>
+              <td>{(x.sources ?? []).map((s: string) => SRC_LABELS[s] ?? titleCase(s)).join(', ') || '—'}</td>
+              <td>{titleCase(x.status)}</td><td>{x.status === 'open' || x.status === 'in_progress' ? until(x.deadline) : '—'}</td>
+              <td>{can('vulns.write') && <button className="btn small" onClick={(e) => { e.stopPropagation(); setEdit(x); }}>Update</button>}</td></tr>)}</tbody></table></div>
           <Pager page={page} limit={50} total={q.data!.total} set={setPage} />
         </>
       )}
+      {openId && <VulnDrawer key={openId} id={openId} onClose={() => openDetail(null)} onEdit={(v: any) => { openDetail(null); setEdit(v); }} />}
       {edit && <Update f={edit} onClose={() => setEdit(null)} />}
     </>
+  );
+}
+
+function VulnDrawer({ id, onClose, onEdit }: { id: string; onClose: () => void; onEdit: (v: any) => void }) {
+  const v = useQuery({ queryKey: ['vuln', id], queryFn: () => get<any>(`/api/vulnerabilities/${id}`) });
+  const { can } = useAuth();
+  if (v.isLoading) return <Drawer title="Loading…" onClose={onClose}><Loading /></Drawer>;
+  if (v.error) return <Drawer title="Error" onClose={onClose}><ErrorBox error={v.error} /></Drawer>;
+  const d = v.data!;
+  return (
+    <Drawer title={d.vuln_id} onClose={onClose} wide>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+        <h3 style={{ margin: 0, fontSize: 16 }}>{d.title}</h3>
+
+        <div className="grid cols-2" style={{ gap: 12 }}>
+          <div className="card" style={{ padding: 14 }}>
+            <div style={{ fontSize: 11, color: 'var(--muted)', marginBottom: 4 }}>Severity</div>
+            <Sev v={d.severity} />
+          </div>
+          <div className="card" style={{ padding: 14 }}>
+            <div style={{ fontSize: 11, color: 'var(--muted)', marginBottom: 4 }}>CVSS Score</div>
+            <span style={{ fontSize: 20, fontWeight: 700 }}>{d.cvss != null ? Number(d.cvss).toFixed(1) : '—'}</span>
+          </div>
+        </div>
+
+        <div className="card" style={{ padding: 14 }}>
+          <div style={{ fontSize: 11, color: 'var(--muted)', marginBottom: 8 }}>Source</div>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            {(d.sources ?? []).length > 0 ? (d.sources as string[]).map((s) => (
+              <span key={s} style={{ padding: '3px 10px', borderRadius: 12, background: 'var(--accent-bg)', color: 'var(--accent)', fontSize: 12, fontWeight: 600 }}>
+                {SRC_LABELS[s] ?? titleCase(s)}
+              </span>
+            )) : <span style={{ color: 'var(--muted)' }}>Unknown</span>}
+          </div>
+        </div>
+
+        <div className="card" style={{ padding: 14 }}>
+          <div style={{ fontSize: 11, color: 'var(--muted)', marginBottom: 8 }}>Details</div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px 16px', fontSize: 13 }}>
+            <div><span style={{ color: 'var(--muted)' }}>Status</span><div style={{ fontWeight: 600 }}>{titleCase(d.status)}</div></div>
+            <div><span style={{ color: 'var(--muted)' }}>Component</span><div style={{ fontWeight: 600 }}>{d.component || '—'}</div></div>
+            <div><span style={{ color: 'var(--muted)' }}>Owner</span><div style={{ fontWeight: 600 }}>{d.owner || 'Unassigned'}</div></div>
+            <div><span style={{ color: 'var(--muted)' }}>Deadline</span><div style={{ fontWeight: 600 }}>{d.deadline ? until(d.deadline) : '—'}</div></div>
+            <div><span style={{ color: 'var(--muted)' }}>Asset</span><div style={{ fontWeight: 600 }}>{d.asset_hostname || d.asset_id}</div></div>
+            <div><span style={{ color: 'var(--muted)' }}>IP</span><div style={{ fontWeight: 600 }}>{(d.asset_ips ?? []).join(', ') || '—'}</div></div>
+            <div><span style={{ color: 'var(--muted)' }}>OS</span><div style={{ fontWeight: 600 }}>{d.asset_os || '—'}</div></div>
+            <div><span style={{ color: 'var(--muted)' }}>First seen</span><div style={{ fontWeight: 600 }}>{d.first_seen ? ago(d.first_seen) : '—'}</div></div>
+            <div><span style={{ color: 'var(--muted)' }}>Last seen</span><div style={{ fontWeight: 600 }}>{d.last_seen ? ago(d.last_seen) : '—'}</div></div>
+            <div><span style={{ color: 'var(--muted)' }}>Vuln ID</span><div className="mono" style={{ fontWeight: 600 }}>{d.vuln_id}</div></div>
+          </div>
+        </div>
+
+        {can('vulns.write') && (
+          <button className="btn primary" onClick={() => onEdit(d)} style={{ alignSelf: 'flex-start' }}>Update status</button>
+        )}
+      </div>
+    </Drawer>
   );
 }
 
