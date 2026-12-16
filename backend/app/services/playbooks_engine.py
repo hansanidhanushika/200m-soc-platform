@@ -507,7 +507,7 @@ def generate_webhook_token() -> str:
     return secrets.token_urlsafe(32)
 
 
-
+def start_run(db: Session, pb: Playbook, trigger_ref: str, *, alert: Alert | None = None, case: Case | None = None) -> PlaybookRun:
     run = PlaybookRun(playbook_id=pb.id, trigger_ref=trigger_ref, status="running")
     db.add(run)
     db.flush()
