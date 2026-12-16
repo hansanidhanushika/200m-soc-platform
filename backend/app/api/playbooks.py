@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -230,9 +230,6 @@ def list_runs(playbook_id: str, p: Principal = Depends(require("playbooks.read")
     return page_out([run_out(r, db) for r in rows], total, page, limit)
 
 
-from fastapi import Request
-
-
 @router.post("/webhook/{token}", status_code=201, tags=["webhooks"])
 async def webhook_trigger(token: str, request: Request, db: Session = Depends(get_db)) -> dict[str, Any]:
     """External webhook trigger — no auth required, token is the secret."""
@@ -242,9 +239,9 @@ async def webhook_trigger(token: str, request: Request, db: Session = Depends(ge
     if pb is None:
         raise HTTPException(404, "webhook not found or playbook not active")
     try:
-        payload = await request.json()
+        await request.json()
     except Exception:
-        payload = {}
+        pass
     run = playbooks_engine.start_run(db, pb, f"webhook:{request.client.host if request.client else 'unknown'}")
     audit.record(db, "playbook.webhook", actor="webhook", actor_id="", resource_type="playbook", resource_id=pb.id, client_id=pb.client_id, ip=request.client.host if request.client else "", meta={"run_id": run.id})
     events.publish(db, "playbook.executed", id=pb.id, run_id=run.id)
