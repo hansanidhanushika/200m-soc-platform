@@ -178,10 +178,10 @@ ACTIONS: dict[str, ActionSpec] = {a.key: a for a in [
     ActionSpec("run_scan", "Run vulnerability scan", "openvas", risk="low", params=["scan_config"]),
     ActionSpec("restart_agent", "Restart Wazuh agent", "wazuh_manager", risk="low"),
     ActionSpec("disable_account", "Disable user account", "wazuh_manager", reversible=True, risk="critical", approvals=2, capability="response.request", target_kind="user"),
-    ActionSpec("run_adversary", "Run Caldera adversary emulation", "caldera", risk="high", approvals=2, capability="simulation.write", target_kind="host", params=["adversary_id", "operation_name"]),
-    ActionSpec("run_atomic", "Run Atomic Red Team test", "atomic_red_team", risk="high", approvals=2, capability="simulation.write", target_kind="host", params=["technique_id", "test_numbers"]),
-    ActionSpec("run_scenario", "Run OpenBAS scenario", "openbas", risk="high", approvals=2, capability="simulation.write", params=["scenario_id"]),
-    ActionSpec("run_inject", "Run OpenBAS inject", "openbas", risk="high", approvals=2, capability="simulation.write", params=["inject_id"]),
+    ActionSpec("run_adversary", "Run Caldera adversary emulation", "caldera", risk="high", approvals=1, capability="simulation.write", target_kind="host", params=["adversary_id", "operation_name"]),
+    ActionSpec("run_atomic", "Run Atomic Red Team test", "atomic_red_team", risk="high", approvals=1, capability="simulation.write", target_kind="host", params=["technique_id", "test_numbers"]),
+    ActionSpec("run_scenario", "Run OpenBAS scenario", "openbas", risk="high", approvals=1, capability="simulation.write", params=["scenario_id"]),
+    ActionSpec("run_inject", "Run OpenBAS inject", "openbas", risk="high", approvals=1, capability="simulation.write", params=["inject_id"]),
     ActionSpec("stop_exercise", "Stop OpenBAS exercise", "openbas", risk="low", capability="simulation.write", params=["exercise_id"]),
 ]}
 
