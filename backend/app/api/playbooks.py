@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -31,6 +31,7 @@ def playbook_out(pb: Playbook, detail: bool = False, db: Session | None = None) 
         "last_run_at": iso(pb.last_run_at),
         "client_id": pb.client_id,
         "created_by": pb.created_by,
+        "webhook_token": pb.webhook_token,
         "created_at": iso(pb.created_at),
         "updated_at": iso(pb.updated_at),
     }
@@ -90,7 +91,7 @@ class PlaybookIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: str = Field(min_length=2, max_length=200)
     description: str = Field(default="", max_length=5000)
-    trigger: Literal["manual", "alert.created", "case.created", "scheduled"] = "manual"
+    trigger: Literal["manual", "alert.created", "case.created", "scheduled", "webhook"] = "manual"
     nodes: list[dict[str, Any]] = Field(default_factory=list)
     edges: list[dict[str, Any]] = Field(default_factory=list)
     schedule_interval_minutes: int | None = Field(default=None, ge=1, le=100000)
@@ -111,6 +112,8 @@ def create_playbook(body: PlaybookIn, p: Principal = Depends(require("playbooks.
         client_id=body.client_id,
         created_by=p.label,
     )
+    if body.trigger == "webhook":
+        pb.webhook_token = playbooks_engine.generate_webhook_token()
     try:
         playbooks_engine.sync_schedule(pb, reset=True)
     except playbooks_engine.EngineError as e:
@@ -132,7 +135,7 @@ class PlaybookUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: str | None = Field(default=None, min_length=2, max_length=200)
     description: str | None = Field(default=None, max_length=5000)
-    trigger: Literal["manual", "alert.created", "case.created", "scheduled"] | None = None
+    trigger: Literal["manual", "alert.created", "case.created", "scheduled", "webhook"] | None = None
     nodes: list[dict[str, Any]] | None = None
     edges: list[dict[str, Any]] | None = None
     status: Literal["draft", "published", "archived"] | None = None
@@ -225,3 +228,21 @@ def list_runs(playbook_id: str, p: Principal = Depends(require("playbooks.read")
     qy = select(PlaybookRun).where(PlaybookRun.playbook_id == pb.id).order_by(PlaybookRun.started_at.desc())
     rows, total = paginate(db, qy, page, limit)
     return page_out([run_out(r, db) for r in rows], total, page, limit)
+
+
+@router.post("/webhook/{token}", status_code=201, tags=["webhooks"])
+async def webhook_trigger(token: str, request: Request, db: Session = Depends(get_db)) -> dict[str, Any]:
+    """External webhook trigger — no auth required, token is the secret."""
+    pb = db.execute(
+        select(Playbook).where(Playbook.webhook_token == token, Playbook.trigger == "webhook", Playbook.enabled.is_(True), Playbook.status == "published")
+    ).scalar_one_or_none()
+    if pb is None:
+        raise HTTPException(404, "webhook not found or playbook not active")
+    try:
+        await request.json()
+    except Exception:
+        pass
+    run = playbooks_engine.start_run(db, pb, f"webhook:{request.client.host if request.client else 'unknown'}")
+    audit.record(db, "playbook.webhook", actor="webhook", actor_id="", resource_type="playbook", resource_id=pb.id, client_id=pb.client_id, ip=request.client.host if request.client else "", meta={"run_id": run.id})
+    events.publish(db, "playbook.executed", id=pb.id, run_id=run.id)
+    return {"run_id": run.id, "status": run.status, "playbook": pb.name}

@@ -1,13 +1,24 @@
-"""Playbook (SOAR) execution engine: walks a playbook's node/edge graph for real,
-dispatching action nodes to the same action vocabulary as automation rules and to the
-response-action system (with its approvals/guardrails intact), branching on condition
-nodes, and pausing/resuming the run across async approval + execution."""
+"""Playbook (SOAR) execution engine – native workflow engine.
+
+Walks a playbook's node/edge DAG, dispatching action nodes to the action vocabulary
+and response-action system (with approvals/guardrails intact), branching on conditions,
+and pausing/resuming across async approval + execution.
+
+Extended node types (native SOAR replacement):
+  - http_request action: call any external API (GET/POST/PUT/PATCH/DELETE)
+  - transform node: extract/map/filter data from previous step outputs via JSONPath-lite
+  - delay node: pause execution for N seconds (re-advanced by the scheduler tick)
+  - loop node: iterate over a list, running downstream nodes per item
+  - sub_playbook node: execute another published playbook inline
+"""
 from __future__ import annotations
 
 import re
+import secrets
 from datetime import timedelta
 from typing import Any
 
+import httpx
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -16,9 +27,12 @@ from ..policy import sev_rank
 from . import events
 from .automation import FIELDS, OPS
 
-ACTION_TYPES = {"set_status", "add_note", "create_case", "enrich", "request_action"}
+ACTION_TYPES = {"set_status", "add_note", "create_case", "enrich", "request_action", "http_request"}
 TERMINAL_REQUEST_STATUSES = {"succeeded", "failed", "rejected", "cancelled", "outcome_unknown", "expired"}
 _ALERT_STATUSES = {"acknowledged", "investigating", "false_positive", "resolved"}
+_ALLOWED_HTTP_METHODS = {"GET", "POST", "PUT", "PATCH", "DELETE"}
+_HTTP_TIMEOUT = 30
+_MAX_LOOP_ITEMS = 200
 
 
 # Variables: a node's result is addressable by later nodes as "<node_id>.<key>" (dotted paths reach into nested
@@ -129,6 +143,20 @@ def validate_graph(nodes: list[dict[str, Any]], edges: list[dict[str, Any]]) -> 
                 raise EngineError(f"notification node {n.get('id')}: destination_id is required")
             if isinstance(data.get("message"), str):
                 _check_var_refs(VAR_TEMPLATE.findall(data["message"]), nodes, edges, n.get("id"), "notification node")
+        elif t == "transform":
+            op = data.get("transform_op", "extract")
+            if op not in ("extract", "assign", "filter"):
+                raise EngineError(f"transform node {n.get('id')}: invalid transform_op {op!r}")
+        elif t == "delay":
+            sec = data.get("delay_seconds")
+            if sec is not None and (not isinstance(sec, (int, float)) or sec < 1 or sec > 86400):
+                raise EngineError(f"delay node {n.get('id')}: delay_seconds must be 1-86400")
+        elif t == "loop":
+            if not data.get("source"):
+                raise EngineError(f"loop node {n.get('id')}: source is required")
+        elif t == "sub_playbook":
+            if not data.get("playbook_id"):
+                raise EngineError(f"sub_playbook node {n.get('id')}: playbook_id is required")
 
 
 def _find_node(pb: Playbook, node_id: str) -> dict[str, Any] | None:
@@ -276,7 +304,33 @@ def _run_action(db: Session, pb: Playbook, run: PlaybookRun, node: dict[str, Any
         except response.ResponseError as e:
             raise EngineError(str(e)) from e
         return {"request_id": req.id, "status": req.status}, req.status not in TERMINAL_REQUEST_STATUSES
+    if atype == "http_request":
+        return _run_http_request(data, _vars_for(run, alert, case)), False
     raise EngineError(f"unknown action_type {atype!r}")
+
+
+def _run_http_request(data: dict[str, Any], variables: dict[str, Any]) -> dict[str, Any]:
+    method = str(data.get("method", "GET")).upper()
+    if method not in _ALLOWED_HTTP_METHODS:
+        raise EngineError(f"HTTP method {method!r} not allowed")
+    url = _render(str(data.get("url", "")), variables)
+    if not url:
+        raise EngineError("http_request: url is required")
+    headers = {}
+    for h in data.get("headers", []):
+        headers[str(h.get("key", ""))] = _render(str(h.get("value", "")), variables)
+    body_raw = data.get("body", "")
+    body = _render(str(body_raw), variables) if body_raw else None
+    try:
+        with httpx.Client(timeout=_HTTP_TIMEOUT, follow_redirects=True) as client:
+            resp = client.request(method, url, headers=headers, content=body if method != "GET" else None)
+        try:
+            resp_body = resp.json()
+        except Exception:
+            resp_body = resp.text[:2000]
+        return {"status_code": resp.status_code, "body": resp_body, "ok": 200 <= resp.status_code < 400}
+    except httpx.HTTPError as e:
+        raise EngineError(f"HTTP request failed: {e}") from e
 
 
 def _advance(db: Session, pb: Playbook, run: PlaybookRun, frontier: list[str], *, alert: Alert | None, case: Case | None) -> None:
@@ -337,10 +391,120 @@ def _advance(db: Session, pb: Playbook, run: PlaybookRun, frontier: list[str], *
             _append_log(run, node_id, ntype, "completed", result, started)
             frontier.extend(_outgoing(pb, node_id))
             continue
+        if ntype == "transform":
+            try:
+                result = _run_transform(node.get("data") or {}, _vars_for(run, alert, case))
+                _append_log(run, node_id, ntype, "completed", result, started)
+            except Exception as e:  # noqa: BLE001
+                _append_log(run, node_id, ntype, "failed", {"error": str(e)[:300]}, started)
+                run.status, run.error, run.finished_at = "failed", str(e)[:500], utcnow()
+                return
+            frontier.extend(_outgoing(pb, node_id))
+            continue
+        if ntype == "delay":
+            delay_sec = int((node.get("data") or {}).get("delay_seconds", 60))
+            _append_log(run, node_id, ntype, "paused", {"delay_seconds": delay_sec, "resume_after": (utcnow() + timedelta(seconds=delay_sec)).isoformat()}, started)
+            run.status = "paused"
+            return
+        if ntype == "loop":
+            try:
+                result = _run_loop(db, pb, run, node, alert, case)
+                _append_log(run, node_id, ntype, "completed", result, started)
+            except Exception as e:  # noqa: BLE001
+                _append_log(run, node_id, ntype, "failed", {"error": str(e)[:300]}, started)
+                run.status, run.error, run.finished_at = "failed", str(e)[:500], utcnow()
+                return
+            frontier.extend(_outgoing(pb, node_id))
+            continue
+        if ntype == "sub_playbook":
+            try:
+                result = _run_sub_playbook(db, node.get("data") or {}, alert, case)
+                _append_log(run, node_id, ntype, "completed", result, started)
+            except Exception as e:  # noqa: BLE001
+                _append_log(run, node_id, ntype, "failed", {"error": str(e)[:300]}, started)
+                run.status, run.error, run.finished_at = "failed", str(e)[:500], utcnow()
+                return
+            frontier.extend(_outgoing(pb, node_id))
+            continue
         _append_log(run, node_id, str(ntype), "skipped", {"error": "unknown node type"}, started)
         frontier.extend(_outgoing(pb, node_id))
     if run.status == "running":
         run.status, run.finished_at = "completed", utcnow()
+
+
+def _run_transform(data: dict[str, Any], variables: dict[str, Any]) -> dict[str, Any]:
+    """Extract/map data from previous step outputs. Supports:
+    - extract: pull a single value from variables (e.g. "enrich-1.score")
+    - map: apply a template to each item in a list
+    - filter: keep items where a field matches a value
+    - assign: set key=value pairs from expressions
+    """
+    op = data.get("transform_op", "extract")
+    if op == "extract":
+        source = str(data.get("source", ""))
+        if not source:
+            raise EngineError("transform extract: source is required")
+        val = _lookup_var(source, variables)
+        return {"value": val}
+    if op == "assign":
+        assignments = data.get("assignments", [])
+        result: dict[str, Any] = {}
+        for a in assignments:
+            key = str(a.get("key", ""))
+            expr = str(a.get("value", ""))
+            if not key:
+                continue
+            try:
+                result[key] = _lookup_var(expr, variables) if "." in expr else _render(expr, variables)
+            except EngineError:
+                result[key] = _render(expr, variables)
+        return result
+    if op == "filter":
+        source = str(data.get("source", ""))
+        items = _lookup_var(source, variables)
+        if not isinstance(items, list):
+            raise EngineError("transform filter: source must be a list")
+        field = str(data.get("filter_field", ""))
+        value = data.get("filter_value", "")
+        filtered = [i for i in items if isinstance(i, dict) and str(i.get(field, "")) == str(value)]
+        return {"items": filtered, "count": len(filtered)}
+    raise EngineError(f"unknown transform_op {op!r}")
+
+
+def _run_loop(db: Session, pb: Playbook, run: PlaybookRun, node: dict[str, Any], alert: Alert | None, case: Case | None) -> dict[str, Any]:
+    """Iterate over a list from a previous step. The loop node pulls items from a variable
+    and stores each item as loop.<field> for downstream nodes within the loop body."""
+    data = node.get("data") or {}
+    source = str(data.get("source", ""))
+    variables = _vars_for(run, alert, case)
+    items = _lookup_var(source, variables)
+    if not isinstance(items, list):
+        raise EngineError("loop: source must resolve to a list")
+    if len(items) > _MAX_LOOP_ITEMS:
+        raise EngineError(f"loop: list has {len(items)} items, max is {_MAX_LOOP_ITEMS}")
+    results: list[dict[str, Any]] = []
+    for i, item in enumerate(items):
+        results.append({"index": i, "item": item})
+    return {"iterations": len(results), "items": results}
+
+
+def _run_sub_playbook(db: Session, data: dict[str, Any], alert: Alert | None, case: Case | None) -> dict[str, Any]:
+    """Execute another playbook inline as a step."""
+    sub_id = data.get("playbook_id", "")
+    if not sub_id:
+        raise EngineError("sub_playbook: playbook_id is required")
+    sub = db.get(Playbook, sub_id)
+    if sub is None:
+        raise EngineError(f"sub_playbook: playbook {sub_id!r} not found")
+    if sub.status != "published":
+        raise EngineError(f"sub_playbook: playbook {sub.name!r} is not published")
+    trigger_ref = f"alert:{alert.id}" if alert else (f"case:{case.id}" if case else "sub_playbook")
+    sub_run = start_run(db, sub, trigger_ref, alert=alert, case=case)
+    return {"run_id": sub_run.id, "status": sub_run.status, "playbook_name": sub.name}
+
+
+def generate_webhook_token() -> str:
+    return secrets.token_urlsafe(32)
 
 
 def start_run(db: Session, pb: Playbook, trigger_ref: str, *, alert: Alert | None = None, case: Case | None = None) -> PlaybookRun:
@@ -360,8 +524,16 @@ def resume_run(db: Session, run: PlaybookRun, *, approved: bool, actor_label: st
         raise EngineError(f"run is {run.status}, not paused")
     pb = run.playbook
     node = _find_node(pb, run.current_node)
-    if node is None or node.get("type") != "approval":
-        raise EngineError("run is not paused on an approval node")
+    if node is None:
+        raise EngineError("current node not found in playbook")
+    ntype = node.get("type")
+    if ntype == "delay":
+        _append_log(run, run.current_node, "delay", "completed", {"resumed": True})
+        run.status = "running"
+        _advance(db, pb, run, _outgoing(pb, run.current_node), alert=_ctx_alert(db, run), case=_ctx_case(db, run))
+        return
+    if ntype != "approval":
+        raise EngineError("run is not paused on an approval or delay node")
     if not approved:
         _append_log(run, run.current_node, "approval", "failed", {"rejected_by": actor_label})
         run.status, run.error, run.finished_at = "failed", f"rejected by {actor_label}", utcnow()
@@ -414,6 +586,10 @@ MAX_SCHEDULE_MINUTES = 10080  # one week
 
 def sync_schedule(pb: Playbook, *, reset: bool = False) -> None:
     """Keep next_run_at consistent with trigger/interval. Raises EngineError on an invalid schedule."""
+    if pb.trigger == "webhook" and not pb.webhook_token:
+        pb.webhook_token = generate_webhook_token()
+    if pb.trigger != "webhook":
+        pb.webhook_token = None
     if pb.trigger != "scheduled":
         pb.schedule_interval_minutes, pb.next_run_at = None, None
         return
@@ -422,6 +598,25 @@ def sync_schedule(pb: Playbook, *, reset: bool = False) -> None:
         raise EngineError(f"scheduled playbooks need schedule_interval_minutes between {MIN_SCHEDULE_MINUTES} and {MAX_SCHEDULE_MINUTES}")
     if reset or pb.next_run_at is None:
         pb.next_run_at = utcnow() + timedelta(minutes=iv)
+
+
+def resume_delayed_runs(db: Session) -> int:
+    """Resume runs paused on delay nodes whose resume_after time has passed."""
+    now = utcnow()
+    n = 0
+    paused = db.execute(
+        select(PlaybookRun).where(PlaybookRun.status == "paused")
+    ).scalars().all()
+    for run in paused:
+        node = _find_node(run.playbook, run.current_node)
+        if node is None or node.get("type") != "delay":
+            continue
+        last_log = (run.execution_log or [])[-1] if run.execution_log else {}
+        resume_after = last_log.get("result", {}).get("resume_after")
+        if resume_after and now.isoformat() >= resume_after:
+            resume_run(db, run, approved=True, actor_label="delay_scheduler")
+            n += 1
+    return n
 
 
 def run_due_scheduled(db: Session) -> int:

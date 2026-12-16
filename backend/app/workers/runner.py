@@ -63,6 +63,7 @@ def tick_maintenance() -> None:
         response.reconcile_stale(db)
         reports.run_due_schedules(db)
         playbooks_engine.run_due_scheduled(db)
+        playbooks_engine.resume_delayed_runs(db)
         now = utcnow()
         db.execute(delete(OidcState).where(OidcState.expires_at < now))
         db.execute(delete(WebhookReplay).where(WebhookReplay.seen_at < now - timedelta(hours=1)))
