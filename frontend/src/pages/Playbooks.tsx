@@ -23,7 +23,7 @@ import { del, get, patch, post, type Page } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { useAct } from '../lib/mut';
 
-type PB = { id: string; name: string; description: string; trigger: string; status: string; enabled: boolean; version: number; schedule_interval_minutes?: number | null; next_run_at?: string | null; last_run_at?: string | null; client_id: string | null; created_by: string; created_at: string; updated_at: string; nodes?: any[]; edges?: any[]; runs?: Run[] };
+type PB = { id: string; name: string; description: string; trigger: string; status: string; enabled: boolean; version: number; schedule_interval_minutes?: number | null; next_run_at?: string | null; last_run_at?: string | null; webhook_token?: string | null; client_id: string | null; created_by: string; created_at: string; updated_at: string; nodes?: any[]; edges?: any[]; runs?: Run[] };
 type RunCase = { id: string; number: number; title: string; severity: string; status: string };
 type RunAlert = { id: string; title: string; severity: string };
 type Run = { id: string; playbook_id: string; trigger_ref: string; status: string; current_node: string; execution_log: any[]; error: string; started_at: string; finished_at: string | null; case?: RunCase; alert?: RunAlert };
@@ -39,7 +39,11 @@ const OUTPUTS: Record<string, string[]> = {
   create_case: ['case_id', 'number'],
   set_status: ['status'],
   request_action: ['request_id', 'status'],
+  http_request: ['status_code', 'body', 'ok'],
 };
+const TRANSFORM_OUTPUTS = ['value'];
+const LOOP_OUTPUTS = ['iterations', 'items'];
+const SUB_PLAYBOOK_OUTPUTS = ['run_id', 'status', 'playbook_name'];
 
 // Variables a node can use: alert fields plus the outputs of every node upstream of it.
 function availableVars(nodeId: string, nodes: Node[], edges: Edge[]): string[] {
@@ -53,7 +57,11 @@ function availableVars(nodeId: string, nodes: Node[], edges: Edge[]): string[] {
   }
   const out: string[] = [];
   nodes.filter((n) => seen.has(n.id)).forEach((n) => {
-    const keys = n.type === 'action' ? OUTPUTS[String((n.data as Record<string, unknown>).action_type)] ?? [] : [];
+    let keys: string[] = [];
+    if (n.type === 'action') keys = OUTPUTS[String((n.data as Record<string, unknown>).action_type)] ?? [];
+    else if (n.type === 'transform') keys = TRANSFORM_OUTPUTS;
+    else if (n.type === 'loop') keys = LOOP_OUTPUTS;
+    else if (n.type === 'sub_playbook') keys = SUB_PLAYBOOK_OUTPUTS;
     keys.forEach((k) => out.push(`${n.id}.${k}`));
   });
   return out;
@@ -65,6 +73,7 @@ const ACTION_TYPES = [
   { value: 'create_case', label: 'Create a case' },
   { value: 'enrich', label: 'Enrich the alert indicator' },
   { value: 'request_action', label: 'Request a response action' },
+  { value: 'http_request', label: 'HTTP request (call external API)' },
 ];
 
 const NODE_COLORS: Record<string, string> = {
@@ -73,6 +82,10 @@ const NODE_COLORS: Record<string, string> = {
   action: '#10b981',
   notification: '#8b5cf6',
   approval: '#ef4444',
+  transform: '#06b6d4',
+  delay: '#f97316',
+  loop: '#a855f7',
+  sub_playbook: '#ec4899',
   end: '#6b7280',
 };
 
@@ -90,6 +103,18 @@ function nodeSummary(type: string, data: NodeData): string | null {
   }
   if (type === 'notification') {
     return data.destination_id ? 'configured' : 'not configured';
+  }
+  if (type === 'transform') {
+    return data.transform_op ? String(data.transform_op) : 'not configured';
+  }
+  if (type === 'delay') {
+    return data.delay_seconds ? `${data.delay_seconds}s` : 'not configured';
+  }
+  if (type === 'loop') {
+    return data.source ? `over ${data.source}` : 'not configured';
+  }
+  if (type === 'sub_playbook') {
+    return data.playbook_id ? 'configured' : 'not configured';
   }
   return null;
 }
@@ -115,6 +140,10 @@ const nodeTypes: NodeTypes = {
   action: BaseNode,
   notification: BaseNode,
   approval: BaseNode,
+  transform: BaseNode,
+  delay: BaseNode,
+  loop: BaseNode,
+  sub_playbook: BaseNode,
   end: BaseNode,
 };
 
@@ -207,6 +236,14 @@ function PlaybookDetail({ id, onClose, onEdit }: { id: string; onClose: () => vo
         {can('playbooks.write') && <button className="btn small danger" onClick={() => { if (confirm('Delete this playbook?')) remove.mutate(undefined); }}>Delete</button>}
       </div>
       {pb.description && <p style={{ marginBottom: 16 }}>{pb.description}</p>}
+
+      {pb.trigger === 'webhook' && pb.webhook_token && (
+        <div style={{ background: 'var(--card)', border: '1px solid var(--border)', borderRadius: 8, padding: 12, marginBottom: 12 }}>
+          <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--muted)', marginBottom: 4 }}>Webhook URL</div>
+          <code style={{ fontSize: 12, wordBreak: 'break-all' }}>{`${window.location.origin}/api/playbooks/webhook/${pb.webhook_token}`}</code>
+          <button className="btn small" style={{ marginLeft: 8 }} onClick={() => navigator.clipboard.writeText(`${window.location.origin}/api/playbooks/webhook/${pb.webhook_token}`)}>Copy</button>
+        </div>
+      )}
 
       <h4 style={{ marginTop: 16 }}>Flow preview</h4>
       <div style={{ height: 300, border: '1px solid var(--border)', borderRadius: 8, overflow: 'hidden' }}>
@@ -325,6 +362,7 @@ function CreatePlaybook({ onClose, onCreated }: { onClose: () => void; onCreated
           <option value="alert.created">Alert created</option>
           <option value="case.created">Case created</option>
           <option value="scheduled">Scheduled</option>
+          <option value="webhook">Webhook (external trigger)</option>
         </select>
       </Field>
       {v.trigger === 'scheduled' && (
@@ -343,6 +381,10 @@ const ADD_NODES = [
   { type: 'condition', label: 'Condition', desc: 'Branch on a boolean check' },
   { type: 'notification', label: 'Notification', desc: 'Send alert/email/Slack' },
   { type: 'approval', label: 'Approval', desc: 'Pause until approved' },
+  { type: 'transform', label: 'Transform', desc: 'Extract or map data' },
+  { type: 'delay', label: 'Delay', desc: 'Wait before continuing' },
+  { type: 'loop', label: 'Loop', desc: 'Iterate over a list' },
+  { type: 'sub_playbook', label: 'Sub-playbook', desc: 'Run another playbook' },
   { type: 'end', label: 'End', desc: 'Terminal node' },
 ];
 
@@ -518,6 +560,22 @@ function NodeConfigModal({ node, variables, onClose, onSave }: { node: Node; var
               ))}
             </>
           )}
+          {data.action_type === 'http_request' && (
+            <>
+              <Field label="Method" id="nc-method">
+                <select id="nc-method" value={String(data.method ?? 'GET')} onChange={(e) => set({ method: e.target.value })}>
+                  {['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].map((m) => <option key={m}>{m}</option>)}
+                </select>
+              </Field>
+              <Field label="URL" id="nc-url" hint="supports {{variable}} templates"><input id="nc-url" value={String(data.url ?? '')} onChange={(e) => set({ url: e.target.value })} placeholder="https://api.example.com/endpoint" /></Field>
+              <Field label="Headers (JSON array)" id="nc-headers" hint='[{"key":"Authorization","value":"Bearer {{token}}"}]'>
+                <textarea id="nc-headers" value={String(data.headers ? JSON.stringify(data.headers) : '[]')} onChange={(e) => { try { set({ headers: JSON.parse(e.target.value) }); } catch { /* ignore parse errors while typing */ } }} style={{ fontFamily: 'monospace', fontSize: 12 }} />
+              </Field>
+              <Field label="Body" id="nc-body" hint="for POST/PUT/PATCH, supports {{variable}} templates">
+                <textarea id="nc-body" value={String(data.body ?? '')} onChange={(e) => set({ body: e.target.value })} style={{ fontFamily: 'monospace', fontSize: 12 }} />
+              </Field>
+            </>
+          )}
         </>
       )}
 
@@ -554,7 +612,60 @@ function NodeConfigModal({ node, variables, onClose, onSave }: { node: Node; var
         </>
       )}
 
+      {type === 'transform' && (
+        <>
+          <Field label="Operation" id="nc-transform-op">
+            <select id="nc-transform-op" value={String(data.transform_op ?? 'extract')} onChange={(e) => set({ transform_op: e.target.value })}>
+              <option value="extract">Extract a value</option>
+              <option value="assign">Assign key-value pairs</option>
+              <option value="filter">Filter a list</option>
+            </select>
+          </Field>
+          {(data.transform_op === 'extract' || !data.transform_op) && (
+            <Field label="Source variable" id="nc-source" hint={variables.length ? `e.g. ${variables[0]}` : 'node_id.key'}>
+              <input id="nc-source" value={String(data.source ?? '')} onChange={(e) => set({ source: e.target.value })} />
+            </Field>
+          )}
+          {data.transform_op === 'filter' && (
+            <>
+              <Field label="Source list variable" id="nc-source"><input id="nc-source" value={String(data.source ?? '')} onChange={(e) => set({ source: e.target.value })} /></Field>
+              <Field label="Filter field" id="nc-filter-field"><input id="nc-filter-field" value={String(data.filter_field ?? '')} onChange={(e) => set({ filter_field: e.target.value })} /></Field>
+              <Field label="Filter value" id="nc-filter-value"><input id="nc-filter-value" value={String(data.filter_value ?? '')} onChange={(e) => set({ filter_value: e.target.value })} /></Field>
+            </>
+          )}
+          {data.transform_op === 'assign' && (
+            <p style={{ color: 'var(--muted)', fontSize: 13 }}>Use the assignments field (JSON) to set key=value pairs from expressions or templates.</p>
+          )}
+        </>
+      )}
+
+      {type === 'delay' && (
+        <Field label="Delay (seconds)" id="nc-delay" hint="1 to 86400 (24 hours)">
+          <input id="nc-delay" type="number" min={1} max={86400} value={Number(data.delay_seconds ?? 60)} onChange={(e) => set({ delay_seconds: Number(e.target.value) })} />
+        </Field>
+      )}
+
+      {type === 'loop' && (
+        <Field label="Source list variable" id="nc-loop-source" hint={variables.length ? `e.g. ${variables[0]}` : 'node_id.items'}>
+          <input id="nc-loop-source" value={String(data.source ?? '')} onChange={(e) => set({ source: e.target.value })} />
+        </Field>
+      )}
+
+      {type === 'sub_playbook' && <SubPlaybookConfig data={data} set={set} />}
+
       <button className="btn primary" style={{ marginTop: 12 }} onClick={() => onSave(node.id, data)}>Save node</button>
     </Modal>
+  );
+}
+
+function SubPlaybookConfig({ data, set }: { data: Record<string, unknown>; set: (patch: Record<string, unknown>) => void }) {
+  const pbs = useQuery({ queryKey: ['playbooks-for-sub'], queryFn: () => get<Page<PB>>('/api/playbooks', { status: 'published' }) });
+  return (
+    <Field label="Playbook to run" id="nc-sub-pb">
+      <select id="nc-sub-pb" value={String(data.playbook_id ?? '')} onChange={(e) => set({ playbook_id: e.target.value })}>
+        <option value="">Select…</option>
+        {pbs.data?.items.map((p) => <option key={p.id} value={p.id}>{p.name} (v{p.version})</option>)}
+      </select>
+    </Field>
   );
 }

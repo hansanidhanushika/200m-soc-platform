@@ -830,7 +830,8 @@ class Playbook(Base):
     id: Mapped[str] = _pk()
     name: Mapped[str] = mapped_column(String(200), unique=True)
     description: Mapped[str] = mapped_column(Text, default="")
-    trigger: Mapped[str] = mapped_column(String(40), default="manual")  # manual | alert.created | case.created | scheduled
+    trigger: Mapped[str] = mapped_column(String(40), default="manual")  # manual | alert.created | case.created | scheduled | webhook
+    webhook_token: Mapped[str | None] = mapped_column(String(64), nullable=True, unique=True)
     nodes: Mapped[list[Any]] = mapped_column(JSON, default=list)  # [{id, type, position:{x,y}, data:{…}}]
     edges: Mapped[list[Any]] = mapped_column(JSON, default=list)  # [{id, source, target, sourceHandle, targetHandle, label}]
     status: Mapped[str] = mapped_column(String(20), default="draft", index=True)  # draft | published | archived
