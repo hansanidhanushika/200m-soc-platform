@@ -342,7 +342,7 @@ function ProviderDrawer({ id, onClose }: { id: string | 'new'; onClose: () => vo
             </>
           )}
         </div>
-        {test.isSuccess && <div className="success-msg"><CheckCircle2 size={14} /> Cloudflare analytics connection verified</div>}
+        {test.isSuccess && <div style={{ marginTop: 10, display: 'flex', alignItems: 'center', gap: 6, color: 'var(--ok)', fontSize: 13 }}><CheckCircle2 size={14} /> Cloudflare analytics connection verified</div>}
         {test.error && <div className="error" role="alert">{test.error instanceof Error ? test.error.message : 'Test failed'}</div>}
       </form>
 
