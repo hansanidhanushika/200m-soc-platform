@@ -64,9 +64,11 @@ def store_token(db: Session, provider: DdosProvider, token: str) -> None:
     provider.secret_ref = ref
 
 
-def series_key(provider: DdosProvider) -> str:
+def series_key(provider: DdosProvider, host: str = "") -> str:
     if provider.config.get("dataset") == "magic_transit":
         return f"magic_transit:{provider.config.get('account_id', '')}"
+    if provider.config.get("dataset") == "cdn_by_host" and host:
+        return f"cdn_host:{provider.config.get('zone_id', '')}:{host}"
     return f"cdn:{provider.config.get('zone_id', '')}"
 
 
@@ -79,24 +81,39 @@ def rate(value: Any) -> float:
 def fetch_samples(provider: DdosProvider, token: str) -> dict[datetime, tuple[float, float]]:
     if provider.api_url.rstrip("/") not in ("", API, API + "/graphql"):
         raise ConnectorError("Use the Cloudflare API endpoint https://api.cloudflare.com/client/v4.")
-    transit = provider.config.get("dataset") == "magic_transit"
+    dataset = provider.config.get("dataset", "cdn")
+    transit = dataset == "magic_transit"
+    by_host = dataset == "cdn_by_host"
     identifier = "account_id" if transit else "zone_id"
     zone = provider.config.get(identifier, "")
     if not isinstance(zone, str) or not re.fullmatch("[0-9a-fA-F]{32}", zone):
         raise ConnectorError(f"Enter the 32-character Cloudflare {identifier} and save the provider.")
     end = utcnow().replace(second=0, microsecond=0)
     start = end - WINDOW
-    query = """
-        query ZoneTraffic($zone: string!, $start: Time!, $end: Time!) {
-          viewer { zones(filter: {zoneTag: $zone}) {
-            traffic: httpRequestsAdaptiveGroups(limit: 60,
-              filter: {datetime_geq: $start, datetime_lt: $end, requestSource: "eyeball"}) {
-              dimensions { datetimeMinute }
-              sum { edgeResponseBytes }
+    if by_host:
+        query = """
+            query ZoneTrafficByHost($zone: string!, $start: Time!, $end: Time!) {
+              viewer { zones(filter: {zoneTag: $zone}) {
+                traffic: httpRequestsAdaptiveGroups(limit: 1000,
+                  filter: {datetime_geq: $start, datetime_lt: $end, requestSource: "eyeball"}) {
+                  dimensions { datetimeMinute clientRequestHTTPHost }
+                  sum { edgeResponseBytes }
+                }
+              } }
             }
-          } }
-        }
-    """
+        """
+    else:
+        query = """
+            query ZoneTraffic($zone: string!, $start: Time!, $end: Time!) {
+              viewer { zones(filter: {zoneTag: $zone}) {
+                traffic: httpRequestsAdaptiveGroups(limit: 60,
+                  filter: {datetime_geq: $start, datetime_lt: $end, requestSource: "eyeball"}) {
+                  dimensions { datetimeMinute }
+                  sum { edgeResponseBytes }
+                }
+              } }
+            }
+        """
     variables = {"zone": zone, "start": start.isoformat(), "end": end.isoformat()}
     if transit:
         fields = """
@@ -136,6 +153,15 @@ def fetch_samples(provider: DdosProvider, token: str) -> dict[datetime, tuple[fl
                 value = rate(row["avg"]["bitRateFiveMinutes"])
                 samples[timestamp] = (incoming + value, outgoing) if direction == "ingress" else (incoming, outgoing + value)
         return samples
+    if by_host:
+        host_samples: dict[str, dict[datetime, tuple[float, float]]] = {}
+        for row in zones[0]["traffic"]:
+            timestamp = datetime.fromisoformat(row["dimensions"]["datetimeMinute"])
+            if timestamp.tzinfo is None or not start <= timestamp < end:
+                raise ValueError("invalid bucket")
+            host = row["dimensions"].get("clientRequestHTTPHost", "unknown")
+            host_samples.setdefault(host, {})[timestamp.astimezone(UTC)] = (0.0, rate(row["sum"]["edgeResponseBytes"]) * 8 / 60)
+        return host_samples
     for row in zones[0]["traffic"]:
         timestamp = datetime.fromisoformat(row["dimensions"]["datetimeMinute"])
         if timestamp.tzinfo is None or not start <= timestamp < end:
@@ -163,7 +189,24 @@ def collect(db: Session, provider: DdosProvider) -> None:
     except (AttributeError, IndexError, KeyError, TypeError, ValueError, OverflowError):
         provider.last_error = "Cloudflare returned an invalid analytics response."
     else:
-        if samples:
+        by_host = provider.config.get("dataset") == "cdn_by_host"
+        if by_host and isinstance(samples, dict) and samples and isinstance(next(iter(samples.values()), None), dict):
+            all_flat: dict[datetime, tuple[float, float]] = {}
+            for host, host_data in samples.items():
+                sk = series_key(provider, host)
+                existing = {row.sampled_at: row for row in db.scalars(select(DdosTrafficSample).where(
+                    DdosTrafficSample.provider_id == provider.id, DdosTrafficSample.series == sk, DdosTrafficSample.sampled_at.in_(list(host_data))
+                ))}
+                for timestamp, (incoming, outgoing) in host_data.items():
+                    row = existing.get(timestamp)
+                    if row is None:
+                        row = DdosTrafficSample(provider_id=provider.id, series=sk, sampled_at=timestamp)
+                        db.add(row)
+                    row.bps_in, row.bps_out = incoming, outgoing
+                    prev_in, prev_out = all_flat.get(timestamp, (0.0, 0.0))
+                    all_flat[timestamp] = (prev_in + incoming, prev_out + outgoing)
+            _broadcast(str(provider.id), all_flat)
+        elif samples:
             existing = {row.sampled_at: row for row in db.scalars(select(DdosTrafficSample).where(
                 DdosTrafficSample.provider_id == provider.id, DdosTrafficSample.series == series_key(provider), DdosTrafficSample.sampled_at.in_(list(samples))
             ))}
@@ -173,8 +216,8 @@ def collect(db: Session, provider: DdosProvider) -> None:
                     row = DdosTrafficSample(provider_id=provider.id, series=series_key(provider), sampled_at=timestamp)
                     db.add(row)
                 row.bps_in, row.bps_out = incoming, outgoing
+            _broadcast(str(provider.id), samples)
         provider.last_error = ""
-        _broadcast(str(provider.id), samples)
     provider.status = "error" if provider.last_error else "connected"
 
 

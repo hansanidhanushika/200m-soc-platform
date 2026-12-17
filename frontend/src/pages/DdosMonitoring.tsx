@@ -310,11 +310,13 @@ function ProviderDrawer({ id, onClose }: { id: string | 'new'; onClose: () => vo
         {form.provider_type === 'cloudflare' && <>
           <label>Traffic dataset<select value={form.config.dataset ?? 'cdn'} onChange={(e) => set('config', { ...form.config, dataset: e.target.value })}>
             <option value="cdn">Website / CDN response bandwidth</option>
+            <option value="cdn_by_host">Website / CDN bandwidth by subdomain</option>
             <option value="magic_transit">Magic Transit tunnel bandwidth</option>
           </select></label>
           {form.config.dataset === 'magic_transit'
             ? <label>Cloudflare account ID<input value={form.config.account_id ?? ''} onChange={(e) => set('config', { ...form.config, account_id: e.target.value.trim() })} pattern="[0-9a-fA-F]{32}" required /></label>
             : <label>Cloudflare zone ID<input value={form.config.zone_id ?? ''} onChange={(e) => set('config', { ...form.config, zone_id: e.target.value.trim() })} pattern="[0-9a-fA-F]{32}" required /></label>}
+          {form.config.dataset === 'cdn_by_host' && <p className="field-hint">Traffic will be broken down per subdomain (hostname) within this zone.</p>}
         </>}
         <label>API URL<input value={form.api_url} onChange={(e) => set('api_url', e.target.value)} placeholder="https://api.cloudflare.com/client/v4" maxLength={2000} /></label>
         <ProviderTokenField detail={detail} value={form.api_token} onChange={(value) => set('api_token', value)} />
@@ -348,7 +350,7 @@ function ProviderDrawer({ id, onClose }: { id: string | 'new'; onClose: () => vo
       </form>
 
       {detail?.last_error && !test.error && <div className="error" role="alert">{detail.last_error}</div>}
-      {!isNew && detail && <TrafficChart providerId={id} cdn={detail.provider_type === 'cloudflare' && detail.config.dataset !== 'magic_transit'} />}
+      {!isNew && detail && <TrafficChart providerId={id} cdn={detail.provider_type === 'cloudflare' && detail.config.dataset !== 'magic_transit'} byHost={detail.config.dataset === 'cdn_by_host'} />}
     </Drawer>
   );
 }
@@ -360,9 +362,12 @@ function fmtBpsLabel(v: number): string {
   return `${v}bps`;
 }
 
-function TrafficChart({ providerId, cdn }: { providerId: string; cdn: boolean }) {
+const HOST_COLORS = ['#00d4aa', '#ff6b6b', '#ffd93d', '#6bcbff', '#c084fc', '#fb923c', '#a3e635', '#f472b6'];
+
+function TrafficChart({ providerId, cdn, byHost = false }: { providerId: string; cdn: boolean; byHost?: boolean }) {
   type Sample = { time: string; bps_in: number; bps_out: number };
-  const { data, isLoading, error, refetch } = useQuery<Sample[]>({
+  type ByHostData = { by_host: true; hosts: Record<string, Sample[]> };
+  const { data, isLoading, error, refetch } = useQuery<Sample[] | ByHostData>({
     queryKey: ['ddos-traffic', providerId],
     queryFn: () => get(`/api/ddos/providers/${providerId}/traffic`),
     refetchInterval: 60_000,
@@ -389,8 +394,80 @@ function TrafficChart({ providerId, cdn }: { providerId: string; cdn: boolean })
     return () => es.close();
   }, [providerId]);
 
+  // Per-host rendering
+  if (byHost && data && !Array.isArray(data) && data.by_host) {
+    const hosts = data.hosts;
+    const hostNames = Object.keys(hosts).sort();
+    if (hostNames.length === 0) {
+      return (
+        <div style={{ borderTop: '1px solid var(--border)', marginTop: 16, paddingTop: 16 }}>
+          <h3 style={{ margin: '0 0 8px', fontSize: 14 }}>CDN bandwidth by subdomain</h3>
+          <p style={{ color: 'var(--muted)', fontSize: 13 }}>No measured traffic samples in the last six hours.</p>
+        </div>
+      );
+    }
+    const allTimes = new Set<string>();
+    for (const samples of Object.values(hosts)) for (const s of samples) allTimes.add(s.time);
+    const sortedTimes = [...allTimes].sort();
+    let globalMax = 1;
+    for (const samples of Object.values(hosts)) for (const s of samples) globalMax = Math.max(globalMax, s.bps_out);
+    globalMax *= 1.1;
+    const w = 520, h = 200, px = 48, py = 16;
+    const plotW = w - px * 2, plotH = h - py * 2 - 20;
+    const tMin = new Date(sortedTimes[0]).getTime();
+    const tMax = new Date(sortedTimes[sortedTimes.length - 1]).getTime();
+    const tRange = tMax - tMin || 1;
+    const yPos = (v: number) => py + plotH * (1 - v / globalMax);
+    const xPos = (t: string) => px + ((new Date(t).getTime() - tMin) / tRange) * plotW;
+    const spanHours = tRange / 3_600_000;
+    const fmtLabel = (ms: number) => {
+      const d = new Date(ms);
+      if (spanHours > 48) return `${d.toLocaleString('en', { month: 'short' })} ${d.getDate()}`;
+      return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+    };
+    const timeLabels = [0, 0.25, 0.5, 0.75, 1].map((f) => ({ x: px + f * plotW, label: fmtLabel(tMin + f * tRange) }));
+    return (
+      <div style={{ borderTop: '1px solid var(--border)', marginTop: 16, paddingTop: 16 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '0 0 8px' }}>
+          <h3 style={{ margin: 0, fontSize: 14 }}>CDN bandwidth by subdomain</h3>
+          {sseConnected && <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, color: 'var(--ok)', fontWeight: 500 }}><span style={{ width: 6, height: 6, borderRadius: '50%', background: 'var(--ok)', animation: 'ddos-pulse 2s ease-in-out infinite' }} /> LIVE</span>}
+        </div>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 12px', marginBottom: 8 }}>
+          {hostNames.map((host, i) => (
+            <span key={host} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11 }}>
+              <span style={{ width: 10, height: 3, borderRadius: 2, background: HOST_COLORS[i % HOST_COLORS.length] }} />
+              {host}
+            </span>
+          ))}
+        </div>
+        <small>Latest sample: {new Date(sortedTimes[sortedTimes.length - 1]).toLocaleString()}</small>
+        <div style={{ position: 'relative' }}>
+          <svg width="100%" viewBox={`0 0 ${w} ${h}`} style={{ display: 'block', overflow: 'visible' }}>
+            {[0, 0.25, 0.5, 0.75, 1].map((f) => (
+              <g key={f}>
+                <line x1={px} y1={py + plotH * (1 - f)} x2={w - px} y2={py + plotH * (1 - f)} stroke="var(--border)" strokeWidth={0.5} strokeDasharray="3,3" />
+                <text x={px - 6} y={py + plotH * (1 - f) + 3} fill="var(--muted)" fontSize={8} textAnchor="end" fontFamily="var(--font-mono)">{fmtBpsLabel(Math.round(globalMax * f))}</text>
+              </g>
+            ))}
+            {timeLabels.map((tl, i) => (
+              <text key={i} x={tl.x} y={h - 2} fill="var(--muted)" fontSize={8} textAnchor="middle" fontFamily="var(--font-mono)">{tl.label}</text>
+            ))}
+            {hostNames.map((host, hi) => {
+              const color = HOST_COLORS[hi % HOST_COLORS.length];
+              const samples = hosts[host].sort((a, b) => new Date(a.time).getTime() - new Date(b.time).getTime());
+              const path = samples.map((s, i) => `${i === 0 ? 'M' : 'L'}${xPos(s.time).toFixed(1)},${yPos(s.bps_out).toFixed(1)}`).join(' ');
+              return <path key={host} d={path} fill="none" stroke={color} strokeWidth={1.5} strokeLinejoin="round" opacity={0.85} />;
+            })}
+          </svg>
+        </div>
+      </div>
+    );
+  }
+
+  // Standard single-series rendering
   const merged = useMemo(() => {
-    const all = [...(data || []), ...liveSamples];
+    const flat = Array.isArray(data) ? data : [];
+    const all = [...flat, ...liveSamples];
     const seen = new Map<string, Sample>();
     for (const s of all) seen.set(s.time, s);
     return [...seen.values()].sort((a, b) => new Date(a.time).getTime() - new Date(b.time).getTime());

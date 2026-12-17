@@ -207,9 +207,22 @@ def test_provider(pid: str, p: Principal = Depends(require("ddos.write")), db: S
 def provider_traffic(
     pid: str, p: Principal = Depends(require("ddos.read")), db: Session = Depends(get_db),
     hours: int = Query(default=6, ge=1, le=72),
-) -> list[dict[str, Any]]:
+) -> list[dict[str, Any]] | dict[str, Any]:
     pr = scoped_get(db, DdosProvider, pid, p)
     since = utcnow() - timedelta(hours=hours)
+    by_host = pr.config.get("dataset") == "cdn_by_host"
+    if by_host:
+        prefix = f"cdn_host:{pr.config.get('zone_id', '')}:"
+        rows = db.execute(
+            select(DdosTrafficSample)
+            .where(DdosTrafficSample.provider_id == pr.id, DdosTrafficSample.series.startswith(prefix), DdosTrafficSample.sampled_at >= since)
+            .order_by(DdosTrafficSample.sampled_at)
+        ).scalars().all()
+        hosts: dict[str, list[dict[str, Any]]] = {}
+        for s in rows:
+            host = s.series.removeprefix(prefix)
+            hosts.setdefault(host, []).append({"time": iso(s.sampled_at), "bps_in": s.bps_in, "bps_out": s.bps_out})
+        return {"by_host": True, "hosts": hosts}
     rows = db.execute(
         select(DdosTrafficSample)
         .where(DdosTrafficSample.provider_id == pr.id, DdosTrafficSample.series == ddos_traffic.series_key(pr), DdosTrafficSample.sampled_at >= since)
