@@ -169,6 +169,29 @@ def get_monitor(mid: str, p: Principal = Depends(require("uptime.read")), db: Se
     return d
 
 
+@router.post("/monitors/{mid}/check")
+def check_now(mid: str, p: Principal = Depends(require("uptime.write")), db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Run an on-demand connectivity check against an existing monitor."""
+    if not limiter.allow(f"uptime-check-now:{p.user.id}", 6):
+        raise HTTPException(429, "Too many test requests. Try again in a minute.")
+    m = scoped_get(db, UptimeMonitor, mid, p)
+    status, status_code, response_time_ms, error = uptime.check_one_now(m)
+    c = UptimeCheck(monitor_id=m.id, status=status, status_code=status_code,
+                    response_time_ms=response_time_ms, error=error)
+    db.add(c)
+    m.last_checked_at = utcnow()
+    if status != m.status:
+        m.status = status
+        m.last_status_change = utcnow()
+    if status == "up":
+        m.consecutive_failures = 0
+    else:
+        m.consecutive_failures += 1
+    audit.record(db, "uptime.check_now", actor=p.label, actor_id=p.user.id,
+                 resource_type="uptime_monitor", resource_id=m.id, client_id=m.client_id, ip=p.ip)
+    return {**check_out(c), "monitor_status": status}
+
+
 class MonitorPatch(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: str | None = Field(default=None, min_length=1, max_length=200)
