@@ -360,16 +360,46 @@ function fmtBpsLabel(v: number): string {
 }
 
 function TrafficChart({ providerId, cdn }: { providerId: string; cdn: boolean }) {
-  const { data, isLoading, error, refetch } = useQuery<{ time: string; bps_in: number; bps_out: number }[]>({
+  type Sample = { time: string; bps_in: number; bps_out: number };
+  const { data, isLoading, error, refetch } = useQuery<Sample[]>({
     queryKey: ['ddos-traffic', providerId],
     queryFn: () => get(`/api/ddos/providers/${providerId}/traffic`),
-    refetchInterval: 300_000,
+    refetchInterval: 60_000,
   });
+  const [liveSamples, setLiveSamples] = useState<Sample[]>([]);
   const [hover, setHover] = useState<number | null>(null);
+  const [sseConnected, setSseConnected] = useState(false);
+
+  useEffect(() => {
+    const es = new EventSource(`/api/ddos/providers/${providerId}/traffic/stream`);
+    es.onopen = () => setSseConnected(true);
+    es.onmessage = (e) => {
+      try {
+        const sample = JSON.parse(e.data);
+        if (sample.time) {
+          setLiveSamples((prev) => {
+            const next = [...prev, sample];
+            return next.length > 120 ? next.slice(-120) : next;
+          });
+        }
+        if (sample.connected) setSseConnected(true);
+      } catch { /* ignore keepalives */ }
+    };
+    es.onerror = () => setSseConnected(false);
+    return () => es.close();
+  }, [providerId]);
+
+  const merged = useMemo(() => {
+    const all = [...(data || []), ...liveSamples];
+    const seen = new Map<string, Sample>();
+    for (const s of all) seen.set(s.time, s);
+    return [...seen.values()].sort((a, b) => new Date(a.time).getTime() - new Date(b.time).getTime());
+  }, [data, liveSamples]);
 
   if (isLoading) return <div style={{ padding: '16px 0' }}><Loading /></div>;
   if (error) return <ErrorBox error={error} onRetry={() => void refetch()} />;
-  if (!data || data.length === 0) {
+
+  if (merged.length === 0) {
     return (
       <div style={{ borderTop: '1px solid var(--border)', marginTop: 16, paddingTop: 16 }}>
         <h3 style={{ margin: '0 0 8px', fontSize: 14 }}>{cdn ? 'CDN response bandwidth' : 'Magic Transit tunnel bandwidth'}</h3>
@@ -378,7 +408,7 @@ function TrafficChart({ providerId, cdn }: { providerId: string; cdn: boolean })
     );
   }
 
-  const sorted = [...data].sort((a, b) => new Date(a.time).getTime() - new Date(b.time).getTime());
+  const sorted = merged;
   const vals = sorted.map((d) => cdn ? d.bps_out : d.bps_in);
   const max = Math.max(...vals, ...sorted.map((d) => d.bps_out), 1) * 1.1;
 
@@ -413,7 +443,10 @@ function TrafficChart({ providerId, cdn }: { providerId: string; cdn: boolean })
 
   return (
     <div style={{ borderTop: '1px solid var(--border)', marginTop: 16, paddingTop: 16 }}>
-      <h3 style={{ margin: '0 0 8px', fontSize: 14 }}>{cdn ? 'CDN response bandwidth' : 'Magic Transit tunnel bandwidth'}</h3>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '0 0 8px' }}>
+        <h3 style={{ margin: 0, fontSize: 14 }}>{cdn ? 'CDN response bandwidth' : 'Magic Transit tunnel bandwidth'}</h3>
+        {sseConnected && <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, color: 'var(--ok)', fontWeight: 500 }}><span style={{ width: 6, height: 6, borderRadius: '50%', background: 'var(--ok)', animation: 'ddos-pulse 2s ease-in-out infinite' }} /> LIVE</span>}
+      </div>
       {!cdn && <p className="field-hint">Solid line: ingress · Dashed line: egress</p>}
       <small>Latest sample: {new Date(sorted[sorted.length - 1].time).toLocaleString()}</small>
       <div style={{ position: 'relative' }}>

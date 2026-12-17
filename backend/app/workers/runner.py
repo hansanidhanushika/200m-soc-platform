@@ -167,7 +167,7 @@ def start_workers(app: FastAPI) -> None:
         Worker("outbox", s.outbox_tick_seconds, lambda: events.dispatch_once(sf), stop),
         Worker("poll", s.poll_tick_seconds, lambda: polling.poll_due(sf), stop),
         Worker("maintenance", 30, tick_maintenance, stop),
-        Worker("ddos-traffic", 300, ddos_traffic.poll_enabled, stop),
+        Worker("ddos-traffic", 60, ddos_traffic.poll_enabled, stop),
         Worker("uptime", 60, lambda: uptime.run_checks(sf), stop),
     ]
     if s.keycloak_sync_minutes > 0:
@@ -189,7 +189,7 @@ if __name__ == "__main__":  # pragma: no cover
     logging.basicConfig(level=logging.INFO)
     stop_ev = threading.Event()
     sf = session_factory()
-    for w in (Worker("ddos-traffic", 300, ddos_traffic.poll_enabled, stop_ev), Worker("outbox", 2, lambda: events.dispatch_once(sf), stop_ev), Worker("poll", 5, lambda: polling.poll_due(sf), stop_ev), Worker("maintenance", 30, tick_maintenance, stop_ev)):
+    for w in (Worker("ddos-traffic", 60, ddos_traffic.poll_enabled, stop_ev), Worker("outbox", 2, lambda: events.dispatch_once(sf), stop_ev), Worker("poll", 5, lambda: polling.poll_due(sf), stop_ev), Worker("maintenance", 30, tick_maintenance, stop_ev)):
         w.start()
     while True:
         time.sleep(3600)
