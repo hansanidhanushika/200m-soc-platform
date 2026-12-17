@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+import json
 import math
 import re
 from datetime import UTC, datetime, timedelta
@@ -14,6 +16,34 @@ from ..db import session_scope
 from ..models import DdosProvider, DdosTrafficSample, utcnow
 from ..security import validate_cloudflare_analytics_url
 from ..vault import get_secret_store
+
+# In-memory broadcast for SSE subscribers
+_subscribers: dict[str, list[asyncio.Queue]] = {}
+
+
+def subscribe(provider_id: str) -> asyncio.Queue:
+    q: asyncio.Queue = asyncio.Queue(maxsize=64)
+    _subscribers.setdefault(provider_id, []).append(q)
+    return q
+
+
+def unsubscribe(provider_id: str, q: asyncio.Queue) -> None:
+    subs = _subscribers.get(provider_id, [])
+    if q in subs:
+        subs.remove(q)
+
+
+def _broadcast(provider_id: str, samples: dict[datetime, tuple[float, float]]) -> None:
+    subs = _subscribers.get(provider_id, [])
+    if not subs:
+        return
+    for ts, (bps_in, bps_out) in samples.items():
+        msg = json.dumps({"time": ts.isoformat(), "bps_in": bps_in, "bps_out": bps_out})
+        for q in list(subs):
+            try:
+                q.put_nowait(msg)
+            except asyncio.QueueFull:
+                pass
 
 API = "https://api.cloudflare.com/client/v4"
 WINDOW = timedelta(minutes=30)
@@ -144,6 +174,7 @@ def collect(db: Session, provider: DdosProvider) -> None:
                     db.add(row)
                 row.bps_in, row.bps_out = incoming, outgoing
         provider.last_error = ""
+        _broadcast(str(provider.id), samples)
     provider.status = "error" if provider.last_error else "connected"
 
 
@@ -155,5 +186,5 @@ def poll_enabled() -> None:
             provider = db.scalar(select(DdosProvider).where(
                 DdosProvider.id == provider_id, DdosProvider.enabled.is_(True)
             ).with_for_update(skip_locked=True))
-            if provider and (not provider.last_check_at or provider.last_check_at < utcnow() - timedelta(minutes=4)):
+            if provider and (not provider.last_check_at or provider.last_check_at < utcnow() - timedelta(seconds=50)):
                 collect(db, provider)

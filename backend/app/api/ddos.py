@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import asyncio
 from datetime import timedelta
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -221,6 +223,30 @@ def provider_traffic(
         }
         for s in rows
     ]
+
+
+# ------------------------------------------------------------------ SSE traffic stream
+@router.get("/providers/{pid}/traffic/stream")
+async def traffic_stream(pid: str, request: Request, p: Principal = Depends(require("ddos.read")), db: Session = Depends(get_db)):
+    pr = scoped_get(db, DdosProvider, pid, p)
+    provider_id = str(pr.id)
+
+    async def event_generator():
+        q = ddos_traffic.subscribe(provider_id)
+        try:
+            yield "data: {\"connected\": true}\n\n"
+            while True:
+                if await request.is_disconnected():
+                    break
+                try:
+                    msg = await asyncio.wait_for(q.get(), timeout=30)
+                    yield f"data: {msg}\n\n"
+                except TimeoutError:
+                    yield ": keepalive\n\n"
+        finally:
+            ddos_traffic.unsubscribe(provider_id, q)
+
+    return StreamingResponse(event_generator(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
 # ------------------------------------------------------------------ events
