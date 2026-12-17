@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, ArrowUpRight, CheckCircle2, ChevronDown, ChevronRight, Clock, Edit3, ExternalLink, Globe, Loader2, Pause, Play, Plus, Save, Trash2, Wifi, X, XCircle } from 'lucide-react';
 import { useCallback, useMemo, useRef, useState } from 'react';
+import { LiveAreaChart } from '../components/LiveAreaChart';
 import { Drawer, Empty, ErrorBox, Loading, PageHead, SearchBox, useToast } from '../components/ui';
 import { del, get, patch as apiPatch, post } from '../lib/api';
 import { ago, SEVERITIES } from '../lib/format';
