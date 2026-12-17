@@ -389,14 +389,15 @@ function TrafficChart({ providerId, cdn }: { providerId: string; cdn: boolean })
     return () => es.close();
   }, [providerId]);
 
-  if (isLoading) return <div style={{ padding: '16px 0' }}><Loading /></div>;
-  if (error) return <ErrorBox error={error} onRetry={() => void refetch()} />;
   const merged = useMemo(() => {
     const all = [...(data || []), ...liveSamples];
     const seen = new Map<string, Sample>();
     for (const s of all) seen.set(s.time, s);
     return [...seen.values()].sort((a, b) => new Date(a.time).getTime() - new Date(b.time).getTime());
   }, [data, liveSamples]);
+
+  if (isLoading) return <div style={{ padding: '16px 0' }}><Loading /></div>;
+  if (error) return <ErrorBox error={error} onRetry={() => void refetch()} />;
 
   if (merged.length === 0) {
     return (
