@@ -417,6 +417,7 @@ html[data-theme] .main-shell .tabs::-webkit-scrollbar { display: none; }
 
 /* ---------------------------------------------------------------- DDoS Monitoring */
 @keyframes ddos-pulse { 0%, 100% { opacity: .6; transform: scale(1); } 50% { opacity: 1; transform: scale(1.5); } }
+@keyframes live-glow { 0%, 100% { opacity: 1; box-shadow: 0 0 3px 1px var(--ok); } 50% { opacity: .6; box-shadow: 0 0 6px 2px var(--ok); } }
 @keyframes ddos-banner-glow { 0%, 100% { box-shadow: 0 0 8px 2px rgba(239,68,68,.15); } 50% { box-shadow: 0 0 20px 6px rgba(239,68,68,.3); } }
 
 html[data-theme] .ddos-active-banner {

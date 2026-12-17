@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, ArrowUpRight, CheckCircle2, ChevronDown, ChevronRight, Clock, Edit3, ExternalLink, Globe, Pause, Plus, Save, Trash2, Wifi, X, XCircle } from 'lucide-react';
 import { useCallback, useMemo, useRef, useState } from 'react';
+import { LiveAreaChart } from '../components/LiveAreaChart';
 import { Drawer, Empty, ErrorBox, Loading, PageHead, SearchBox } from '../components/ui';
 import { del, get, patch as apiPatch, post } from '../lib/api';
 import { ago, SEVERITIES } from '../lib/format';
@@ -184,79 +185,34 @@ function StatusTimeline({ checks, height = 32 }: { checks: Check[]; height?: num
 /* ---- Response time chart with status coloring ---- */
 function ResponseChart({ checks }: { checks: Check[] }) {
   const sorted = useMemo(() => [...checks].filter((c) => c.response_time_ms != null).sort((a, b) => new Date(a.checked_at).getTime() - new Date(b.checked_at).getTime()).slice(-60), [checks]);
-  const [hover, setHover] = useState<number | null>(null);
 
   if (sorted.length < 2) return <div style={{ color: 'var(--muted)', fontSize: 12, padding: '12px 0' }}>Not enough data for chart</div>;
 
-  const w = 480, h = 140, px = 36, py = 16;
-  const max = Math.max(...sorted.map((c) => c.response_time_ms!), 1) * 1.1;
-  const plotW = w - px * 2;
-  const plotH = h - py * 2;
-  const xStep = plotW / (sorted.length - 1);
-  const y = (ms: number) => py + plotH * (1 - ms / max);
+  const series = useMemo(() => [{
+    name: 'Response time',
+    data: sorted.map((c) => ({ time: c.checked_at, value: c.response_time_ms! })),
+  }], [sorted]);
 
-  const points = sorted.map((c, i) => ({ x: px + i * xStep, y: y(c.response_time_ms!), ms: c.response_time_ms!, time: c.checked_at, status: c.status }));
-  const line = points.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
-  const area = `${line} L${points[points.length - 1].x.toFixed(1)},${h - py} L${points[0].x.toFixed(1)},${h - py} Z`;
-
-  const tMin = new Date(sorted[0].checked_at).getTime();
-  const tMax = new Date(sorted[sorted.length - 1].checked_at).getTime();
-  const timeLabels = [0, 0.25, 0.5, 0.75, 1].map((f) => ({
-    x: px + f * plotW,
-    label: new Date(tMin + f * (tMax - tMin)).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-  }));
+  const windows = useMemo(() => [
+    { label: '1h', ms: 60 * 60_000 },
+    { label: '3h', ms: 3 * 60 * 60_000 },
+    { label: '6h', ms: 6 * 60 * 60_000 },
+    { label: '24h', ms: 24 * 60 * 60_000 },
+  ], []);
 
   return (
-    <div style={{ position: 'relative' }}>
-      <svg width="100%" viewBox={`0 0 ${w} ${h}`} style={{ display: 'block', overflow: 'visible' }}>
-        <defs>
-          <linearGradient id="rt-grad2" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="var(--accent)" stopOpacity={0.25} />
-            <stop offset="100%" stopColor="var(--accent)" stopOpacity={0.02} />
-          </linearGradient>
-        </defs>
-        {/* horizontal grid lines */}
-        {[0, 0.25, 0.5, 0.75, 1].map((f) => (
-          <g key={f}>
-            <line x1={px} y1={py + plotH * (1 - f)} x2={w - px} y2={py + plotH * (1 - f)} stroke="var(--border)" strokeWidth={0.5} strokeDasharray="3,3" />
-            <text x={px - 6} y={py + plotH * (1 - f) + 3} fill="var(--muted)" fontSize={8} textAnchor="end" fontFamily="var(--font-mono)">{Math.round(max * f)}ms</text>
-          </g>
-        ))}
-        {/* time axis */}
-        {timeLabels.map((tl, i) => (
-          <text key={i} x={tl.x} y={h - 2} fill="var(--muted)" fontSize={8} textAnchor="middle" fontFamily="var(--font-mono)">{tl.label}</text>
-        ))}
-        {/* down check zones — red background bands */}
-        {sorted.map((c, i) => c.status === 'down' ? (
-          <rect key={`d${i}`} x={px + i * xStep - xStep / 2} y={py} width={xStep} height={plotH} fill="var(--bad)" opacity={0.08} rx={2} />
-        ) : null)}
-        {/* area + line */}
-        <path d={area} fill="url(#rt-grad2)" />
-        <path d={line} fill="none" stroke="var(--accent)" strokeWidth={1.5} strokeLinejoin="round" />
-        {/* hover vertical line */}
-        {hover != null && points[hover] && (
-          <line x1={points[hover].x} y1={py} x2={points[hover].x} y2={h - py} stroke="var(--muted)" strokeWidth={0.5} strokeDasharray="3,3" />
-        )}
-        {/* data points */}
-        {points.map((p, i) => (
-          <circle key={i} cx={p.x} cy={p.y} r={hover === i ? 5 : p.status === 'down' ? 3 : 2}
-            fill={p.status === 'down' ? 'var(--bad)' : p.status === 'degraded' ? 'var(--warn)' : 'var(--accent)'}
-            stroke="var(--surface)" strokeWidth={hover === i ? 2 : 1}
-            style={{ cursor: 'pointer', transition: 'r .12s' }}
-            onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(null)}
-          />
-        ))}
-      </svg>
-      {hover != null && points[hover] && (
-        <div className="uptime-chart-tooltip" style={{ left: `${(points[hover].x / w) * 100}%`, top: `${(points[hover].y / h) * 100 - 8}%` }}>
-          <strong style={{ color: rtColor(points[hover].ms) }}>{points[hover].ms}ms</strong>
-          <span style={{ fontSize: 10, fontWeight: 600, color: points[hover].status === 'up' ? 'var(--ok)' : points[hover].status === 'degraded' ? 'var(--warn)' : 'var(--bad)' }}>
-            {points[hover].status.toUpperCase()}
-          </span>
-          <small>{new Date(points[hover].time).toLocaleString()}</small>
-        </div>
-      )}
-    </div>
+    <LiveAreaChart
+      series={series}
+      yFormatter={(v) => `${Math.round(v)}ms`}
+      tooltipFormatter={(params) => {
+        const p = params[0];
+        const color = rtColor(p.value);
+        return `<strong style="color:${color}">${Math.round(p.value)}ms</strong><br/><small>${new Date(p.time).toLocaleString()}</small>`;
+      }}
+      live
+      height={160}
+      windowOptions={windows}
+    />
   );
 }
 
