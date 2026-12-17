@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, ArrowUpRight, CheckCircle2, ChevronDown, ChevronRight, Clock, Edit3, ExternalLink, Globe, Pause, Plus, Save, Trash2, Wifi, X, XCircle } from 'lucide-react';
+import { AlertTriangle, ArrowUpRight, CheckCircle2, ChevronDown, ChevronRight, Clock, Edit3, ExternalLink, Globe, Loader2, Pause, Play, Plus, Save, Trash2, Wifi, X, XCircle } from 'lucide-react';
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { Drawer, Empty, ErrorBox, Loading, PageHead, SearchBox } from '../components/ui';
+import { Drawer, Empty, ErrorBox, Loading, PageHead, SearchBox, useToast } from '../components/ui';
 import { del, get, patch as apiPatch, post } from '../lib/api';
 import { ago, SEVERITIES } from '../lib/format';
 import { REFRESH_MS } from '../lib/refresh';
@@ -342,6 +342,9 @@ export default function Uptime() {
   const [view, setView] = useState<'cards' | 'table'>('cards');
   const [sel, setSel] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState(false);
+  const [testingId, setTestingId] = useState<string | null>(null);
+  const toast = useToast();
+  const qc = useQueryClient();
 
   const summaryQ = useQuery({ queryKey: ['uptime-summary'], queryFn: () => get<Summary>('/api/uptime/summary'), refetchInterval: REFRESH_MS });
   const monitorsQ = useQuery({
@@ -469,6 +472,30 @@ export default function Uptime() {
                             <div><small>Failures</small><strong style={{ color: m.consecutive_failures ? 'var(--bad)' : 'var(--ok)' }}>{m.consecutive_failures}/{m.fail_threshold}</strong></div>
                             <div><small>Timeout</small><strong>{m.timeout_seconds}s</strong></div>
                             <div><small>Expected</small><strong>{m.expected_status}</strong></div>
+                          </div>
+                          <div className="uptime-card-actions" onClick={e => e.stopPropagation()}>
+                            <button
+                              className="uptime-test-btn"
+                              disabled={testingId === m.id}
+                              onClick={async (e) => {
+                                e.stopPropagation();
+                                setTestingId(m.id);
+                                try {
+                                  const res = await post<Check & { monitor_status: string }>(`/api/uptime/monitors/${m.id}/check`);
+                                  const ms = res.response_time_ms != null ? ` (${res.response_time_ms}ms)` : '';
+                                  toast(`${m.name}: ${res.status}${ms}`, res.status !== 'up');
+                                  qc.invalidateQueries({ queryKey: ['uptime-monitors'] });
+                                  qc.invalidateQueries({ queryKey: ['uptime-summary'] });
+                                } catch {
+                                  toast(`Test failed for ${m.name}`, true);
+                                } finally {
+                                  setTestingId(null);
+                                }
+                              }}
+                            >
+                              {testingId === m.id ? <Loader2 size={13} className="spin" /> : <Play size={13} />}
+                              {testingId === m.id ? 'Testing…' : 'Test Now'}
+                            </button>
                           </div>
                           {m.tags.length > 0 && <MonitorTags tags={m.tags} />}
                           {m.consecutive_failures >= m.fail_threshold && (

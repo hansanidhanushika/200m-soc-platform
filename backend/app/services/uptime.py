@@ -46,6 +46,12 @@ def _result(code: int, elapsed_ms: int, expected: int) -> tuple[str, int, int, N
     return ("down" if not matches else "degraded" if elapsed_ms > 5000 else "up", code, elapsed_ms, None)
 
 
+def check_one_now(m: UptimeMonitor) -> tuple[str, int | None, int | None, str | None]:
+    """On-demand single-monitor check triggered by a user, not the scheduler."""
+    with httpx.Client(limits=httpx.Limits(max_connections=5)) as client:
+        return _check_one(client, m)
+
+
 def preview_check(url: str, method: str, timeout: int, expected: int) -> dict[str, Any]:
     """Probe one public web endpoint and connect only to an address validated below."""
     try:
