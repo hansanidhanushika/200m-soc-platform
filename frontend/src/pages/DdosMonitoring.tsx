@@ -359,6 +359,25 @@ function fmtBpsLabel(v: number): string {
   return `${v}bps`;
 }
 
+function smoothPath(pts: { x: number; y: number }[]): string {
+  if (pts.length === 0) return '';
+  if (pts.length === 1) return `M${pts[0].x.toFixed(1)},${pts[0].y.toFixed(1)}`;
+  let d = `M${pts[0].x.toFixed(1)},${pts[0].y.toFixed(1)}`;
+  for (let i = 1; i < pts.length; i++) {
+    const prev = pts[i - 1], cur = pts[i];
+    const cpx = (prev.x + cur.x) / 2;
+    d += ` C${cpx.toFixed(1)},${prev.y.toFixed(1)} ${cpx.toFixed(1)},${cur.y.toFixed(1)} ${cur.x.toFixed(1)},${cur.y.toFixed(1)}`;
+  }
+  return d;
+}
+
+const WINDOW_OPTIONS = [
+  { label: '30m', ms: 30 * 60_000 },
+  { label: '1h', ms: 60 * 60_000 },
+  { label: '3h', ms: 3 * 60 * 60_000 },
+  { label: '6h', ms: 6 * 60 * 60_000 },
+];
+
 function TrafficChart({ providerId, cdn }: { providerId: string; cdn: boolean }) {
   type Sample = { time: string; bps_in: number; bps_out: number };
   const { data, isLoading, error, refetch } = useQuery<Sample[]>({
@@ -369,6 +388,9 @@ function TrafficChart({ providerId, cdn }: { providerId: string; cdn: boolean })
   const [liveSamples, setLiveSamples] = useState<Sample[]>([]);
   const [hover, setHover] = useState<number | null>(null);
   const [sseConnected, setSseConnected] = useState(false);
+  const [windowIdx, setWindowIdx] = useState(0);
+  const [now, setNow] = useState(Date.now());
+  const gradId = `traffic-grad-${providerId.slice(0, 8)}`;
 
   useEffect(() => {
     const es = new EventSource(`/api/ddos/providers/${providerId}/traffic/stream`);
@@ -379,7 +401,7 @@ function TrafficChart({ providerId, cdn }: { providerId: string; cdn: boolean })
         if (sample.time) {
           setLiveSamples((prev) => {
             const next = [...prev, sample];
-            return next.length > 120 ? next.slice(-120) : next;
+            return next.length > 200 ? next.slice(-200) : next;
           });
         }
         if (sample.connected) setSseConnected(true);
@@ -388,6 +410,11 @@ function TrafficChart({ providerId, cdn }: { providerId: string; cdn: boolean })
     es.onerror = () => setSseConnected(false);
     return () => es.close();
   }, [providerId]);
+
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 5_000);
+    return () => clearInterval(id);
+  }, []);
 
   const merged = useMemo(() => {
     const all = [...(data || []), ...liveSamples];
@@ -408,52 +435,66 @@ function TrafficChart({ providerId, cdn }: { providerId: string; cdn: boolean })
     );
   }
 
-  const sorted = merged;
-  const vals = sorted.map((d) => cdn ? d.bps_out : d.bps_in);
-  const max = Math.max(...vals, ...sorted.map((d) => d.bps_out), 1) * 1.1;
+  const windowMs = WINDOW_OPTIONS[windowIdx].ms;
+  const tMax = now;
+  const tMin = tMax - windowMs;
+  const visible = merged.filter((s) => { const t = new Date(s.time).getTime(); return t >= tMin && t <= tMax; });
 
-  const w = 520, h = 160, px = 48, py = 16;
+  const vals = visible.map((d) => cdn ? d.bps_out : d.bps_in);
+  const max = Math.max(...vals, ...visible.map((d) => d.bps_out), 1) * 1.15;
+
+  const w = 580, h = 170, px = 48, py = 16;
   const plotW = w - px * 2, plotH = h - py * 2;
-  const tMin = new Date(sorted[0].time).getTime();
-  const tMax = new Date(sorted[sorted.length - 1].time).getTime();
   const tRange = tMax - tMin || 1;
   const yPos = (v: number) => py + plotH * (1 - v / max);
   const xPos = (t: string) => px + ((new Date(t).getTime() - tMin) / tRange) * plotW;
 
-  const points = sorted.map((d, i) => ({ x: xPos(d.time), y: yPos(vals[i]), bps_in: vals[i], bps_out: d.bps_out, time: d.time }));
-  const line = points.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
-  const outbound = points.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x.toFixed(1)},${yPos(p.bps_out).toFixed(1)}`).join(' ');
-  const area = `${line} L${points[points.length - 1].x.toFixed(1)},${h - py} L${points[0].x.toFixed(1)},${h - py} Z`;
+  const inPts = visible.map((d, i) => ({ x: xPos(d.time), y: yPos(vals[i]), bps_in: vals[i], bps_out: d.bps_out, time: d.time }));
+  const outPts = visible.map((d) => ({ x: xPos(d.time), y: yPos(d.bps_out) }));
+  const inLine = smoothPath(inPts);
+  const outLine = smoothPath(outPts);
+  const area = inPts.length > 1 ? `${inLine} L${inPts[inPts.length - 1].x.toFixed(1)},${(h - py).toFixed(1)} L${inPts[0].x.toFixed(1)},${(h - py).toFixed(1)} Z` : '';
 
-  const spanHours = tRange / 3_600_000;
   const fmtLabel = (ms: number) => {
     const d = new Date(ms);
-    if (spanHours > 48) {
-      const mon = d.toLocaleString('en', { month: 'short' });
-      return `${mon} ${d.getDate()}`;
-    }
     const hh = String(d.getHours()).padStart(2, '0');
     const mm = String(d.getMinutes()).padStart(2, '0');
-    return `${hh}:${mm}`;
+    if (windowMs > 3 * 60 * 60_000) return `${hh}:${mm}`;
+    const ss = String(d.getSeconds()).padStart(2, '0');
+    return `${hh}:${mm}:${ss}`;
   };
-  const timeLabels = [0, 0.25, 0.5, 0.75, 1].map((f) => ({
-    x: px + f * plotW,
-    label: fmtLabel(tMin + f * tRange),
-  }));
+  const labelCount = 5;
+  const timeLabels = Array.from({ length: labelCount }, (_, i) => {
+    const f = i / (labelCount - 1);
+    return { x: px + f * plotW, label: fmtLabel(tMin + f * tRange) };
+  });
+
+  const latestSample = merged[merged.length - 1];
+  const latestVal = cdn ? latestSample.bps_out : latestSample.bps_in;
 
   return (
     <div style={{ borderTop: '1px solid var(--border)', marginTop: 16, paddingTop: 16 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '0 0 8px' }}>
-        <h3 style={{ margin: 0, fontSize: 14 }}>{cdn ? 'CDN response bandwidth' : 'Magic Transit tunnel bandwidth'}</h3>
-        {sseConnected && <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, color: 'var(--ok)', fontWeight: 500 }}><span style={{ width: 6, height: 6, borderRadius: '50%', background: 'var(--ok)', animation: 'ddos-pulse 2s ease-in-out infinite' }} /> LIVE</span>}
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', margin: '0 0 8px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <h3 style={{ margin: 0, fontSize: 14 }}>{cdn ? 'CDN response bandwidth' : 'Magic Transit tunnel bandwidth'}</h3>
+          {sseConnected && <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, color: 'var(--ok)', fontWeight: 500 }}><span style={{ width: 6, height: 6, borderRadius: '50%', background: 'var(--ok)', animation: 'ddos-pulse 2s ease-in-out infinite' }} /> LIVE</span>}
+        </div>
+        <div style={{ display: 'flex', gap: 2 }}>
+          {WINDOW_OPTIONS.map((opt, i) => (
+            <button key={opt.label} onClick={() => setWindowIdx(i)} style={{ padding: '2px 8px', fontSize: 11, borderRadius: 4, border: '1px solid var(--border)', background: i === windowIdx ? 'var(--accent)' : 'transparent', color: i === windowIdx ? '#fff' : 'var(--muted)', cursor: 'pointer', fontFamily: 'var(--font-mono)' }}>{opt.label}</button>
+          ))}
+        </div>
       </div>
       {!cdn && <p className="field-hint">Solid line: ingress · Dashed line: egress</p>}
-      <small>Latest sample: {new Date(sorted[sorted.length - 1].time).toLocaleString()}</small>
+      <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, marginBottom: 4 }}>
+        <span style={{ fontSize: 22, fontWeight: 700, fontFamily: 'var(--font-mono)', color: 'var(--accent)' }}>{fmtBpsLabel(latestVal)}</span>
+        <small style={{ color: 'var(--muted)' }}>now · updated {new Date(latestSample.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</small>
+      </div>
       <div style={{ position: 'relative' }}>
         <svg width="100%" viewBox={`0 0 ${w} ${h}`} style={{ display: 'block', overflow: 'visible' }}>
           <defs>
-            <linearGradient id="traffic-grad" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="var(--accent)" stopOpacity={0.25} />
+            <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="var(--accent)" stopOpacity={0.3} />
               <stop offset="100%" stopColor="var(--accent)" stopOpacity={0.02} />
             </linearGradient>
           </defs>
@@ -466,25 +507,28 @@ function TrafficChart({ providerId, cdn }: { providerId: string; cdn: boolean })
           {timeLabels.map((tl, i) => (
             <text key={i} x={tl.x} y={h - 2} fill="var(--muted)" fontSize={8} textAnchor="middle" fontFamily="var(--font-mono)">{tl.label}</text>
           ))}
-          <path d={area} fill="url(#traffic-grad)" />
-          <path d={line} fill="none" stroke="var(--accent)" strokeWidth={1.5} strokeLinejoin="round" />
-          {!cdn && <path d={outbound} fill="none" stroke="var(--muted)" strokeWidth={1.5} strokeDasharray="4 3" />}
-          {hover != null && points[hover] && (
-            <line x1={points[hover].x} y1={py} x2={points[hover].x} y2={h - py} stroke="var(--muted)" strokeWidth={0.5} strokeDasharray="3,3" />
+          {area && <path d={area} fill={`url(#${gradId})`} style={{ transition: 'd 0.8s ease' }} />}
+          {inLine && <path d={inLine} fill="none" stroke="var(--accent)" strokeWidth={2} strokeLinecap="round" style={{ transition: 'd 0.8s ease' }} />}
+          {!cdn && outLine && <path d={outLine} fill="none" stroke="var(--muted)" strokeWidth={1.5} strokeDasharray="4 3" strokeLinecap="round" style={{ transition: 'd 0.8s ease' }} />}
+          {hover != null && inPts[hover] && (
+            <line x1={inPts[hover].x} y1={py} x2={inPts[hover].x} y2={h - py} stroke="var(--muted)" strokeWidth={0.5} strokeDasharray="3,3" />
           )}
-          {points.map((p, i) => (
-            <circle key={i} cx={p.x} cy={p.y} r={hover === i ? 5 : 2}
-              fill="var(--accent)" stroke="var(--surface)" strokeWidth={hover === i ? 2 : 1}
-              style={{ cursor: 'pointer', transition: 'r .12s' }}
+          {inPts.map((p, i) => (
+            <circle key={p.time} cx={p.x} cy={p.y} r={hover === i ? 5 : 2.5}
+              fill={hover === i ? 'var(--accent)' : 'var(--surface)'} stroke="var(--accent)" strokeWidth={hover === i ? 2 : 1.5}
+              style={{ cursor: 'pointer', transition: 'cx 0.8s ease, cy 0.8s ease, r .15s, opacity .3s', opacity: 1 }}
               onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(null)}
             />
           ))}
+          {inPts.length > 0 && (
+            <circle cx={inPts[inPts.length - 1].x} cy={inPts[inPts.length - 1].y} r={4} fill="var(--accent)" stroke="var(--surface)" strokeWidth={2} style={{ transition: 'cx 0.8s ease, cy 0.8s ease', animation: 'ddos-pulse 2s ease-in-out infinite' }} />
+          )}
         </svg>
-        {hover != null && points[hover] && (
-          <div className="uptime-chart-tooltip" style={{ left: `${(points[hover].x / w) * 100}%`, top: `${(points[hover].y / h) * 100 - 8}%` }}>
-            <strong style={{ color: 'var(--accent)' }}>{cdn ? 'Response' : 'In'}: {fmtBpsLabel(points[hover].bps_in)}</strong>
-            {!cdn && <small>Out: {fmtBpsLabel(points[hover].bps_out)}</small>}
-            <small>{new Date(points[hover].time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</small>
+        {hover != null && inPts[hover] && (
+          <div className="uptime-chart-tooltip" style={{ left: `${(inPts[hover].x / w) * 100}%`, top: `${(inPts[hover].y / h) * 100 - 8}%` }}>
+            <strong style={{ color: 'var(--accent)' }}>{cdn ? 'Response' : 'In'}: {fmtBpsLabel(inPts[hover].bps_in)}</strong>
+            {!cdn && <small>Out: {fmtBpsLabel(inPts[hover].bps_out)}</small>}
+            <small>{new Date(inPts[hover].time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</small>
           </div>
         )}
       </div>
