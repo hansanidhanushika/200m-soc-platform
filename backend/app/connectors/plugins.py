@@ -932,9 +932,9 @@ class OpenBAS(Connector):
         return {"Authorization": f"Bearer {self.secrets.get('api_key', '')}", "Content-Type": "application/json"}
 
     def test(self) -> list[CheckResult]:
-        r = self.json("GET", "/api/health", headers=self._h())
-        if isinstance(r, dict) and r.get("status") not in ("RUNNING", "ok"):
-            return [CheckResult("API reachable", False, r.get("status", "unknown status"))]
+        r = self.json("GET", "/api/me", headers=self._h())
+        if isinstance(r, dict) and not r.get("user_id"):
+            return [CheckResult("API reachable", False, "authentication failed")]
         return [CheckResult("API reachable", True)]
 
     def execute(self, action_key: str, targets: list[str], params: dict[str, Any]) -> dict[str, Any]:
@@ -956,24 +956,17 @@ class OpenBAS(Connector):
         raise ConnectorError(f"unsupported action: {action_key}")
 
     def poll(self, checkpoint: dict[str, Any], limit: int = 500) -> PollResult:
-        params: dict[str, Any] = {"size": limit}
-        d = self.json("GET", "/api/injects/results", headers=self._h(), params=params)
+        d = self.json("GET", "/api/exercises", headers=self._h())
         findings = []
         results = d if isinstance(d, list) else d.get("content", d.get("results", []))
         for r in results:
-            tid = r.get("inject_attack_patterns", [{}])
-            technique_id = tid[0].get("attack_pattern_external_id", "") if tid else ""
             findings.append({
-                "id": f"obas-{r.get('inject_id', r.get('id', ''))}",
-                "inject_title": r.get("inject_title", ""),
-                "technique_id": technique_id,
-                "exercise_id": r.get("exercise_id", ""),
+                "id": f"obas-{r.get('exercise_id', r.get('id', ''))}",
+                "exercise_name": r.get("exercise_name", ""),
                 "scenario": r.get("exercise_name", r.get("scenario_name", "")),
-                "status": r.get("inject_status", r.get("status", "unknown")),
-                "expectation_score": r.get("inject_expectation_score"),
-                "detected": r.get("inject_expectation_score", 0) > 0,
-                "prevention_score": r.get("inject_prevention_score"),
-                "detection_score": r.get("inject_detection_score"),
+                "status": r.get("exercise_status", r.get("status", "unknown")),
+                "start_date": r.get("exercise_start_date"),
+                "end_date": r.get("exercise_end_date"),
             })
         return PollResult(findings=findings, checkpoint=checkpoint)
 
